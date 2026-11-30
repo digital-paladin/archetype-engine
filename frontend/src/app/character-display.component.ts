@@ -14,7 +14,7 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
   imports: [CommonModule, ActionTrackerComponent, BodyStatusModalComponent],
   template: `
     <div class="character-container">
-      <canvas #canvas class="character-canvas"
+      <canvas #canvas class="character-canvas" data-testid="character-canvas"
         aria-label="Character model. Tap a body region to log a condition. Drag to orbit."
         (pointerdown)="onCanvasPointerDown($event)"
         (pointermove)="onCanvasPointerMove($event)"
@@ -81,12 +81,19 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
     </div>
   `,
   styles: [`
+    :host {
+      display: block;
+      height: 100%;
+      min-height: 0;
+      container-name: character-stage;
+      container-type: size;
+    }
+
     .character-container {
       position: relative;
       width: 100%;
-      /* Short enough that a full-body frame, including the feet, fits under the
-         status panel on a typical laptop. Taller windows get a larger view. */
-      height: clamp(340px, calc(100vh - 680px), 520px);
+      height: 100%;
+      min-height: 0;
       background: transparent;
       overflow: hidden;
     }
@@ -99,15 +106,22 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
       cursor: crosshair;
     }
 
+    /* Vertical swipes scroll the page. Horizontal drags still orbit. */
+    @media (max-width: 940px) {
+      .character-canvas { touch-action: pan-y; }
+    }
+
     .character-info {
       position: absolute;
       top: 16px;
       left: 16px;
+      width: min(280px, calc(100% - 130px));
       background: rgba(6, 4, 2, 0.85);
       padding: 14px 16px;
       border-radius: 2px;
       border: 1px solid var(--eso-border, rgba(155,115,38,0.50));
       backdrop-filter: blur(10px);
+      box-sizing: border-box;
     }
 
     .character-info h2 {
@@ -134,7 +148,8 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
     }
 
     .xp-bar-container {
-      width: 250px;
+      width: 100%;
+      max-width: 100%;
     }
 
     .xp-bar {
@@ -346,6 +361,38 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
       0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
       50%      { transform: translate(-50%, -50%) scale(1.35); opacity: 0.7; }
     }
+
+    /* Short pinned portrait: nameplate sits under the canvas so it does not cover the feet. */
+    @container character-stage (max-height: 280px) {
+      .character-container { display: flex; flex-direction: column; }
+      .character-canvas { flex: 1 1 auto; height: auto; min-height: 0; width: 100%; }
+      .character-info {
+        position: relative;
+        top: auto;
+        left: auto;
+        bottom: auto;
+        flex-shrink: 0;
+        width: 100%;
+        max-width: none;
+        padding: 6px 8px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .character-info h2 { font-size: 11px; margin: 0; }
+      .level-badge { margin: 0; padding: 2px 6px; }
+      .xp-bar-container { width: 88px; }
+      .xp-text { display: none; }
+      .character-log-hint { display: none; }
+      .character-view-controls { top: 8px; right: 8px; }
+      .view-btn { min-width: 28px; padding: 2px 6px; font-size: 10px; }
+    }
+
+    @container character-stage (max-width: 280px) {
+      .character-info { width: calc(100% - 12px); max-width: calc(100% - 12px); }
+      .character-view-controls { top: auto; bottom: 8px; right: 6px; }
+      .character-log-hint { display: none; }
+    }
   `]
 })
 export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestroy {
@@ -377,7 +424,9 @@ export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestr
   private activeBodyStatuses: BodyStatus[] = [];
   private bodyStatusSubscription: Subscription | null = null;
   private canvasEl: HTMLCanvasElement | null = null;
-  private pointerSession: { id: number; x: number; y: number; lastX: number; lastY: number; moved: boolean } | null = null;
+  private pointerSession: { id: number; x: number; y: number; lastX: number; lastY: number; moved: boolean; touch: boolean } | null = null;
+  /** Set when a touch turns into a page scroll, so pointerup does not log a tap. */
+  private ignoredPointerId: number | null = null;
   private readonly onCanvasWheel = (event: WheelEvent): void => {
     event.preventDefault();
     const delta = Math.max(-1, Math.min(1, event.deltaY / 100));
@@ -445,7 +494,7 @@ export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestr
           console.warn(`Model not found: ${path} — falling back to paladin-novice.glb`);
           return loadModel('assets/models/paladin-novice.glb');
         }
-        console.error('ALL model loads failed. Keeping test cube visible for diagnosis.');
+        console.error('ALL model loads failed. Character stage stays empty.');
         this.threeService.animate();
         return Promise.resolve();
       });
@@ -504,7 +553,8 @@ export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestr
   }
 
   onCanvasPointerDown(event: PointerEvent): void {
-    if (event.button !== 0) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const touch = event.pointerType === 'touch';
     this.pointerSession = {
       id: event.pointerId,
       x: event.clientX,
@@ -512,22 +562,36 @@ export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestr
       lastX: event.clientX,
       lastY: event.clientY,
       moved: false,
+      touch,
     };
-    (event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId);
+    // Capturing a touch blocks the browser from scrolling the page.
+    if (!touch) (event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId);
   }
 
   onCanvasPointerMove(event: PointerEvent): void {
     const session = this.pointerSession;
     if (!session || event.pointerId !== session.id) return;
+    const totalX = event.clientX - session.x;
+    const totalY = event.clientY - session.y;
+    // A vertical swipe on the pinned portrait scrolls the page instead of orbiting.
+    if (session.touch && !session.moved && Math.abs(totalY) > Math.abs(totalX) && Math.abs(totalY) > 8) {
+      this.ignoredPointerId = session.id;
+      this.pointerSession = null;
+      return;
+    }
     const dx = event.clientX - session.lastX;
     const dy = event.clientY - session.lastY;
-    if (Math.hypot(event.clientX - session.x, event.clientY - session.y) > 6) session.moved = true;
+    if (Math.hypot(totalX, totalY) > 6) session.moved = true;
     if (session.moved) this.threeService.orbitBy(-dx * 0.008, dy * 0.005);
     session.lastX = event.clientX;
     session.lastY = event.clientY;
   }
 
   onCanvasPointerUp(event: PointerEvent): void {
+    if (this.ignoredPointerId === event.pointerId) {
+      this.ignoredPointerId = null;
+      return;
+    }
     const session = this.pointerSession;
     if (!session || event.pointerId !== session.id) return;
     this.pointerSession = null;

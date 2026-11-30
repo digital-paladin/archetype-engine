@@ -178,6 +178,22 @@ describe('DashboardComponent Quick Log', () => {
     httpMock.verify();
   });
 
+  it('keeps one character display mounted when the active tab changes', () => {
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelectorAll('app-character-display')).toHaveLength(1);
+    const stage = root.querySelector('[data-testid="character-stage"]');
+    expect(stage?.querySelector('app-character-display')).toBeTruthy();
+
+    fixture.componentInstance.setPanel('quests');
+    fixture.detectChanges();
+    expect(root.querySelectorAll('app-character-display')).toHaveLength(1);
+
+    fixture.componentInstance.setPanel('buffs');
+    fixture.detectChanges();
+    expect(root.querySelectorAll('app-character-display')).toHaveLength(1);
+    expect(root.querySelector('[data-testid="character-stage"] app-character-display')).toBeTruthy();
+  });
+
   it('shows Quick Log, including recovery quests, on the default Character tab', () => {
     const panel: HTMLElement | null = fixture.nativeElement.querySelector('#quick-log-panel');
     expect(panel).toBeTruthy();
