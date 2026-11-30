@@ -143,6 +143,28 @@ describe('CharacterDisplayComponent — body-status marker overlay', () => {
     expect(modal.openCreate).not.toHaveBeenCalled();
   });
 
+  it('a vertical touch drag does not orbit, so the page can scroll', () => {
+    const { component, threeServiceMock } = makeComponent();
+    const target = canvasTarget();
+    const down = { button: 0, pointerId: 4, pointerType: 'touch', clientX: 40, clientY: 80, currentTarget: target };
+    component.onCanvasPointerDown(down as any);
+    component.onCanvasPointerMove({ ...down, clientX: 44, clientY: 130 } as any);
+    component.onCanvasPointerUp({ ...down, clientX: 44, clientY: 130 } as any);
+
+    expect(threeServiceMock.orbitBy).not.toHaveBeenCalled();
+    expect(target.setPointerCapture).not.toHaveBeenCalled();
+  });
+
+  it('a horizontal touch drag still orbits', () => {
+    const { component, threeServiceMock } = makeComponent();
+    const target = canvasTarget();
+    const down = { button: 0, pointerId: 5, pointerType: 'touch', clientX: 40, clientY: 80, currentTarget: target };
+    component.onCanvasPointerDown(down as any);
+    component.onCanvasPointerMove({ ...down, clientX: 90, clientY: 86 } as any);
+
+    expect(threeServiceMock.orbitBy).toHaveBeenCalled();
+  });
+
   it('a drag orbits the camera and does not log a condition', () => {
     const { component, threeServiceMock } = makeComponent();
     const modal = { openCreate: vi.fn() };
