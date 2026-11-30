@@ -3,7 +3,8 @@
  * One canvas is mounted outside the tab switch, so changing panels must not
  * dispose the WebGL context and reload the model.
  *
- * Auth: saved storageState from global.setup.ts.
+ * Runs against the dev server for this checkout (playwright webServer), not
+ * PLAYWRIGHT_BASE_URL. Auth is a stand-in token; /api is mocked.
  */
 
 import { test, expect, type Page } from '@playwright/test';
