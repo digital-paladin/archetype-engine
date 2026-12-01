@@ -142,6 +142,16 @@ describe('ObjectivesTrackerComponent', () => {
     expect(fixture.nativeElement.textContent).not.toContain('Sample week of walks');
   });
 
+  it('opens the Health tab from the training check-in entry', () => {
+    const events: string[] = [];
+    const handler = (event: Event) => events.push((event as CustomEvent).detail.panelId);
+    window.addEventListener('navigate-to-panel', handler);
+    const button: HTMLButtonElement = fixture.nativeElement.querySelector('[data-testid="training-checkin-entry"]');
+    button.click();
+    window.removeEventListener('navigate-to-panel', handler);
+    expect(events).toEqual(['health']);
+  });
+
   it('hides live counters until food and status readings exist', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="objectives-live"]')).toBeNull();
 

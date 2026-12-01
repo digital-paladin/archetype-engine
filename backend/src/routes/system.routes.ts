@@ -26,6 +26,8 @@ import { getDataService } from '../services/data/dataService';
 import type { CharacterStats } from '../services/data/IDataService';
 import { BodyCompositionError } from '../domain/bodyComposition';
 import { listBodyComposition, logBodyComposition } from '../services/bodyComposition.service';
+import { TrainingCheckinError } from '../domain/trainingCheckin';
+import { getTrainingCheckin, submitTrainingCheckin } from '../services/trainingCheckin.service';
 
 const router = Router();
 
@@ -219,6 +221,48 @@ router.post('/body-composition', async (req: Request, res: Response) => {
     sendError(res, err);
   }
 });
+
+/**
+ * GET /api/system/training-checkin?date=YYYY-MM-DD
+ * Today's check-in, the live protein total against the floor, and whether
+ * the logging quest's objective is already done. Does not award XP.
+ */
+router.get('/training-checkin', async (req: Request, res: Response) => {
+  try {
+    const { userId } = authOf(req);
+    const date = typeof req.query.date === 'string' ? req.query.date : undefined;
+    const result = await getTrainingCheckin(userId, date);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    if (sendTrainingCheckinError(res, err)) return;
+    sendError(res, err);
+  }
+});
+
+/**
+ * POST /api/system/training-checkin
+ * Save the 2-minute check-in. Protein is summed from consumption.
+ * When today's logging quest exists, its objective is marked done.
+ * The quest is not cleared and its XP is not paid here.
+ */
+router.post('/training-checkin', async (req: Request, res: Response) => {
+  try {
+    const { userId } = authOf(req);
+    const result = await submitTrainingCheckin(userId, req.body ?? {});
+    res.status(result.created ? 201 : 200).json({ success: true, ...result });
+  } catch (err) {
+    if (sendTrainingCheckinError(res, err)) return;
+    sendError(res, err);
+  }
+});
+
+function sendTrainingCheckinError(res: Response, err: unknown): boolean {
+  if (err instanceof TrainingCheckinError) {
+    res.status(err.status).json({ success: false, error: err.code, message: err.message });
+    return true;
+  }
+  return false;
+}
 
 router.get('/body-composition', async (req: Request, res: Response) => {
   try {
