@@ -48,6 +48,7 @@ import { SystemNoticeComponent } from './system-notice.component';
 import { SystemQuestService } from './system-quest.service';
 import { formatXpToNextLevel } from './quest-progress';
 import { ObjectivesTrackerComponent } from './objectives-tracker.component';
+import { TrainingLogPanelComponent } from './training-log-panel.component';
 
 type PanelId = 'character' | 'skills' | 'health' | 'xp' | 'consumables' | 'sleep' | 'acm' | 'nutrition' | 'quests' | 'system' | 'quest-lines' | 'analytics' | 'buffs' | 'vault' | 'courage' | 'rewards' | 'treasury' | 'inventory' | 'crafting' | 'todoist' | 'billing' | 'integrations';
 
@@ -77,7 +78,7 @@ const NAV_TABS: { id: PanelId; icon: string; label: string }[] = [
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, QuickLogComponent, CharacterDisplayComponent, BodyDiagramComponent, XpCalculatorComponent, ConsumablesComponent, AbilityHotbarComponent, ActivitySessionPanelComponent, SleepPanelComponent, FoodLogPanelComponent, ActivityFeedComponent, AcmPanelComponent, QuestsPanelComponent, SkillsPanelComponent, LootDropOverlayComponent, CharacterStatsPanelComponent, ProgressionAnalyticsComponent, CollectionsPanelComponent, StatusEffectsPanelComponent, VaultPanelComponent, CouragePanelComponent, RewardsCatalogPanelComponent, TreasuryPanelComponent, QuestLinesPanelComponent, InventoryComponent, CraftingStationComponent, TodoistPanelComponent, BillingPanelComponent, IntegrationsPanelComponent, SystemWindowComponent, SystemNoticeComponent, ObjectivesTrackerComponent],
+  imports: [CommonModule, QuickLogComponent, CharacterDisplayComponent, BodyDiagramComponent, XpCalculatorComponent, ConsumablesComponent, AbilityHotbarComponent, ActivitySessionPanelComponent, SleepPanelComponent, FoodLogPanelComponent, ActivityFeedComponent, AcmPanelComponent, QuestsPanelComponent, SkillsPanelComponent, LootDropOverlayComponent, CharacterStatsPanelComponent, ProgressionAnalyticsComponent, CollectionsPanelComponent, StatusEffectsPanelComponent, VaultPanelComponent, CouragePanelComponent, RewardsCatalogPanelComponent, TreasuryPanelComponent, QuestLinesPanelComponent, InventoryComponent, CraftingStationComponent, TodoistPanelComponent, BillingPanelComponent, IntegrationsPanelComponent, SystemWindowComponent, SystemNoticeComponent, ObjectivesTrackerComponent, TrainingLogPanelComponent],
   template: `
     <div class="eso-game-frame">
 
@@ -395,6 +396,9 @@ const NAV_TABS: { id: PanelId; icon: string; label: string }[] = [
 
           <!-- ── Health Panel ── -->
           <ng-container *ngIf="activePanel() === 'health'">
+            <section class="eso-panel">
+              <app-training-log-panel></app-training-log-panel>
+            </section>
             <app-body-diagram [preSelectedStatusId]="preSelectedBodyStatusId()"></app-body-diagram>
             <app-sleep-panel
               [activities]="activitiesData()"
