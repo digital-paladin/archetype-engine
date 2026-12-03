@@ -4,7 +4,7 @@ import {
   MemoryBodyCompositionStore,
   setBodyCompositionStore,
 } from './bodyComposition.store';
-import { listBodyComposition, logBodyComposition } from './bodyComposition.service';
+import { correctBodyComposition, listBodyComposition, logBodyComposition } from './bodyComposition.service';
 
 function reading(overrides: Record<string, unknown> = {}) {
   return {
@@ -159,6 +159,27 @@ describe('logBodyComposition', () => {
       weightLabel: null,
       biologicalAgeLabel: null,
       metabolicAgeLabel: null,
+      leanMassLb: null,
+      leanMassPct: null,
+      fatMassLb: null,
+      bmi: null,
+      visceralFatIndex: null,
+      subcutaneousFatLb: null,
+      subcutaneousFatPct: null,
+      agRatioPct: null,
+      androidFatLb: null,
+      gynoidFatLb: null,
+      bmrKcal: null,
+      leanMassLabel: null,
+      fatMassLabel: null,
+      bmiLabel: null,
+      visceralFatLabel: null,
+      subcutaneousFatLabel: null,
+      agRatioLabel: null,
+      androidFatLabel: null,
+      gynoidFatLabel: null,
+      bmrLabel: null,
+      edits: [],
       createdAt: '2026-01-15T15:01:00.000Z',
     };
     let finds = 0;
@@ -171,6 +192,12 @@ describe('logBodyComposition', () => {
         const err = new Error('duplicate key') as Error & { code: string };
         err.code = '23505';
         throw err;
+      },
+      async findById() {
+        return null;
+      },
+      async update() {
+        return saved;
       },
       async list() {
         return [];
@@ -206,6 +233,57 @@ describe('logBodyComposition', () => {
     });
     await expect(logBodyComposition('player-1', body)).rejects.toBeInstanceOf(BodyCompositionError);
     await expect(logBodyComposition('player-1', body)).rejects.toThrow(pattern);
+  });
+
+  it('stores lean mass separately from skeletal muscle', async () => {
+    const result = await logBodyComposition('player-1', reading({
+      idempotencyKey: 'scale-lean-001',
+      leanMassLb: 120.5,
+      leanMassPct: 72,
+      fatMassLb: 30,
+      bmi: 24.2,
+      skeletalMuscleMassLb: 50.25,
+    }));
+    expect(result.reading.leanMassLb).toBe(120.5);
+    expect(result.reading.leanMassPct).toBe(72);
+    expect(result.reading.fatMassLb).toBe(30);
+    expect(result.reading.skeletalMuscleMassLb).toBe(50.25);
+    expect(result.reading.edits).toEqual([]);
+  });
+
+  it('applies a field correction once and ignores the second body', async () => {
+    const created = await logBodyComposition('player-1', reading());
+    const corrected = await correctBodyComposition('player-1', created.reading.id, {
+      idempotencyKey: 'fix-measured-at',
+      reason: 'screenshot was the previous morning',
+      measuredAt: '2026-01-16T15:00:00.000Z',
+      leanMassLb: 121,
+    }, { authKind: 'service', now: new Date('2026-01-16T16:00:00.000Z') });
+    expect(corrected.idempotentReplay).toBe(false);
+    expect(corrected.reading.measuredAt).toBe('2026-01-16T15:00:00.000Z');
+    expect(corrected.reading.leanMassLb).toBe(121);
+    expect(corrected.reading.healthScore).toBe(111);
+    expect(corrected.reading.idempotencyKey).toBe('scale-example-001');
+    expect(corrected.changes).toEqual(expect.arrayContaining([
+      'measuredAt: 2026-01-15T15:00:00.000Z -> 2026-01-16T15:00:00.000Z',
+      'leanMassLb: null -> 121',
+    ]));
+    expect(corrected.changes).toHaveLength(2);
+    expect(corrected.reading.edits[0]).toMatchObject({
+      idempotencyKey: 'fix-measured-at',
+      source: 'service',
+      reason: 'screenshot was the previous morning',
+    });
+
+    const replay = await correctBodyComposition('player-1', created.reading.id, {
+      idempotencyKey: 'fix-measured-at',
+      measuredAt: '2026-02-01T15:00:00.000Z',
+      leanMassLb: 999,
+    }, { authKind: 'service' });
+    expect(replay.idempotentReplay).toBe(true);
+    expect(replay.reading.measuredAt).toBe('2026-01-16T15:00:00.000Z');
+    expect(replay.reading.leanMassLb).toBe(121);
+    expect(replay.reading.edits).toHaveLength(1);
   });
 
   it('rejects a limit outside 1–200', async () => {
