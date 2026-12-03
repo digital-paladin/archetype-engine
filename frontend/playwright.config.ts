@@ -40,12 +40,24 @@ export default defineConfig({
     // ── 2. Authed smoke tests (depend on setup) ─────────────────────────────
     {
       name: 'chromium',
-      testIgnore: ['**/global.setup.ts', '**/onboarding.spec.ts', '**/auth.spec.ts', '**/demo.spec.ts'],
+      testIgnore: ['**/global.setup.ts', '**/onboarding.spec.ts', '**/auth.spec.ts', '**/demo.spec.ts', '**/training-checkin.spec.ts'],
       use: {
         ...devices['Desktop Chrome'],
         storageState: 'e2e/.auth/session.json',
       },
       dependencies: ['setup'],
+    },
+
+    // Phone-width check-in. Runs only when PLAYWRIGHT_MOCK_API=1 so CI
+    // against the deployed app cannot write a real check-in.
+    {
+      name: 'training-checkin-phone',
+      testMatch: '**/training-checkin.spec.ts',
+      use: {
+        ...devices['Pixel 5'],
+        viewport: { width: 390, height: 844 },
+        storageState: { cookies: [], origins: [] },
+      },
     },
 
     // ── 3. Unauthed / onboarding flows (no saved session) ───────────────────
