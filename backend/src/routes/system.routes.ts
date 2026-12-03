@@ -24,10 +24,14 @@ import { chicagoDay } from '../services/activityOccurredAt';
 import { isRealIsoDate } from '../services/recoveryQuests.service';
 import { getDataService } from '../services/data/dataService';
 import type { CharacterStats } from '../services/data/IDataService';
-import { BodyCompositionError } from '../domain/bodyComposition';
-import { listBodyComposition, logBodyComposition } from '../services/bodyComposition.service';
+import { BodyCompositionError, BodyCompositionReading } from '../domain/bodyComposition';
+import { HumeDailyError } from '../domain/humeDaily';
 import { TrainingCheckinError } from '../domain/trainingCheckin';
+import { correctBodyComposition, listBodyComposition, logBodyComposition } from '../services/bodyComposition.service';
+import { correctHumeDaily, listHumeDaily, logHumeDaily } from '../services/humeDaily.service';
+import { adaptBodyCompositionReading } from '../services/humeScanSource';
 import { getTrainingCheckin, submitTrainingCheckin } from '../services/trainingCheckin.service';
+import { awardPostedHumeScan, PostedHumeScanXp } from '../services/wearableMetricXp.service';
 
 const router = Router();
 
@@ -72,11 +76,30 @@ function toStatusTree(stat: CharacterStats): {
 }
 
 function sendBodyCompositionError(res: Response, err: unknown): boolean {
-  if (err instanceof BodyCompositionError) {
+  if (err instanceof BodyCompositionError || err instanceof HumeDailyError) {
     res.status(err.status).json({ success: false, error: err.code, message: err.message });
     return true;
   }
   return false;
+}
+
+async function xpForStoredReading(userId: string, reading: BodyCompositionReading): Promise<PostedHumeScanXp> {
+  const adapted = adaptBodyCompositionReading(reading as unknown as Record<string, unknown>);
+  if (!adapted) {
+    return {
+      metric: 'hume-scan',
+      xp: 0,
+      replay: false,
+      reason: 'no_award',
+      dedupeKey: null,
+      activityType: null,
+      className: null,
+      awardDate: null,
+      previouslyAwarded: null,
+      countsTowardPassiveCap: false,
+    };
+  }
+  return awardPostedHumeScan(userId, adapted);
 }
 
 function requirePlayer(authKind: 'user' | 'service'): void {
@@ -213,9 +236,23 @@ router.post('/messages', async (req: Request, res: Response) => {
 router.post('/body-composition', async (req: Request, res: Response) => {
   try {
     const { userId } = authOf(req);
-    // Raw scale values only. req.body.xp is ignored; a reading does not award XP.
+    // Raw scale values. req.body.xp is ignored. The weekly Hume scan uses the
+    // existing wearable awarder (outside the 40/day passive cap, 3-day window).
     const result = await logBodyComposition(userId, req.body ?? {});
-    res.status(result.idempotentReplay ? 200 : 201).json({ success: true, ...result });
+    const xpApplied = await xpForStoredReading(userId, result.reading);
+    res.status(result.idempotentReplay ? 200 : 201).json({ success: true, ...result, xpApplied });
+  } catch (err) {
+    if (sendBodyCompositionError(res, err)) return;
+    sendError(res, err);
+  }
+});
+
+router.patch('/body-composition/:id', async (req: Request, res: Response) => {
+  try {
+    const { userId, authKind } = authOf(req);
+    const result = await correctBodyComposition(userId, req.params.id, req.body ?? {}, { authKind });
+    const xpApplied = await xpForStoredReading(userId, result.reading);
+    res.json({ success: true, ...result, xpApplied });
   } catch (err) {
     if (sendBodyCompositionError(res, err)) return;
     sendError(res, err);
@@ -269,6 +306,40 @@ router.get('/body-composition', async (req: Request, res: Response) => {
     const { userId } = authOf(req);
     const readings = await listBodyComposition(userId, req.query.limit);
     res.json({ success: true, readings });
+  } catch (err) {
+    if (sendBodyCompositionError(res, err)) return;
+    sendError(res, err);
+  }
+});
+
+router.post('/hume-daily', async (req: Request, res: Response) => {
+  try {
+    const { userId } = authOf(req);
+    // Display and journal vitals only. Steps, sleep, HR, and HRV pay nothing.
+    const result = await logHumeDaily(userId, req.body ?? {});
+    res.status(result.idempotentReplay ? 200 : 201).json({ success: true, ...result });
+  } catch (err) {
+    if (sendBodyCompositionError(res, err)) return;
+    sendError(res, err);
+  }
+});
+
+router.get('/hume-daily', async (req: Request, res: Response) => {
+  try {
+    const { userId } = authOf(req);
+    const readings = await listHumeDaily(userId, req.query.limit, req.query.date);
+    res.json({ success: true, readings });
+  } catch (err) {
+    if (sendBodyCompositionError(res, err)) return;
+    sendError(res, err);
+  }
+});
+
+router.patch('/hume-daily/:id', async (req: Request, res: Response) => {
+  try {
+    const { userId, authKind } = authOf(req);
+    const result = await correctHumeDaily(userId, req.params.id, req.body ?? {}, { authKind });
+    res.json({ success: true, ...result });
   } catch (err) {
     if (sendBodyCompositionError(res, err)) return;
     sendError(res, err);
