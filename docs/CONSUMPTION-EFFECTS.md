@@ -283,6 +283,28 @@ curl -X PATCH "$API/api/system/consumption/6f1c0b2e-7a0d-4e5a-9c1f-2b6d8e4a1c30"
 
 The panel also emits nothing by itself. A successful log emits `status-effects-updated` to that user's socket room so the panel reloads.
 
+## Quick slots
+
+`consume_templates` stores a label, an icon, and a payload. The payload is a normal consumption body (nutrition, alcohol, supplements, notes) plus `ingredientFlags`, a list of structured flag keys. Saving a slot does not log anything and does not change status effects.
+
+The player routes, all behind the existing user session:
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/api/consume/templates` | That user's slots. Pinned first, then `use_count`, then `last_used_at`. |
+| POST | `/api/consume/templates` | Create from a `payload`, or from `{ entryId, date? }` copied off an existing consumption row. |
+| PATCH | `/api/consume/templates/:id` | Change label, icon, payload, `sortOrder`, or `pinned`. |
+| DELETE | `/api/consume/templates/:id` | Remove the slot. |
+| POST | `/api/consume/templates/:id/consume` | Log it. Body is `{ idempotencyKey, portionMultiplier?, consumedAt?, clientDate? }`. `portionMultiplier` is `0.5`, `1`, or `2`. |
+
+Consume calls the same `logConsumption` path as `POST /api/consume`, so diet-flag checks and status effects are unchanged. It does not award XP. The response is `{ entry, effectsApplied, hydration, protein, portion, idempotentReplay }`. `hydration` and `protein` include the amount just added, the day total, the goal, and a percent. A second request with the same `idempotencyKey` returns the first result and does not increment `use_count`.
+
+### Undo
+
+There was no delete for a consumption row. `POST /api/consume/:id/void` removes one entry that was logged in the last 10 minutes (`loggedAt`, or `consumedAt` on a row written before `loggedAt` existed) and reverses that entry's protein, meal count, hydration, and status effects. The Nutrition quick-slot toast keeps an Undo button for 5 seconds and calls this route. A second void of the same id is `404`. An older entry is `409` with `error: "void_expired"`.
+
+Apply `supabase/migrations/021_consume_templates.sql` before these routes are used. Do not apply it to production until the owner confirms. See the top of that file. `019` is still only on open PR #54, so this migration is `021` and may need a renumber if another branch takes that number first.
+
 ## Catalogue
 
 New seeds, none of which contain avocado, avocado oil, seed oils, or added sugar:

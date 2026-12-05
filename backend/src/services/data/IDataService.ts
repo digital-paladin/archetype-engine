@@ -44,6 +44,8 @@ export interface FoodLogItem {
   dietFlags?: string[];
   editedAt?: string;
   edits?: FoodLogEdit[];
+  /** Wall-clock time the row was written. Undo uses this, not the meal's consumedAt. */
+  loggedAt?: string;
 }
 
 /** One journal day that has a food log. Used to find a consumption id without a new table. */
