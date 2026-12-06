@@ -25,9 +25,11 @@ import { isRealIsoDate } from '../services/recoveryQuests.service';
 import { getDataService } from '../services/data/dataService';
 import type { CharacterStats } from '../services/data/IDataService';
 import { BodyCompositionError, BodyCompositionReading } from '../domain/bodyComposition';
+import { ClinicalObservationError } from '../domain/clinicalObservation';
 import { HumeDailyError } from '../domain/humeDaily';
 import { TrainingCheckinError } from '../domain/trainingCheckin';
 import { correctBodyComposition, listBodyComposition, logBodyComposition } from '../services/bodyComposition.service';
+import { importClinicalObservations, listClinicalObservations } from '../services/clinicalObservation.service';
 import { correctHumeDaily, listHumeDaily, logHumeDaily } from '../services/humeDaily.service';
 import { adaptBodyCompositionReading } from '../services/humeScanSource';
 import { getTrainingCheckin, submitTrainingCheckin } from '../services/trainingCheckin.service';
@@ -77,6 +79,14 @@ function toStatusTree(stat: CharacterStats): {
 
 function sendBodyCompositionError(res: Response, err: unknown): boolean {
   if (err instanceof BodyCompositionError || err instanceof HumeDailyError) {
+    res.status(err.status).json({ success: false, error: err.code, message: err.message });
+    return true;
+  }
+  return false;
+}
+
+function sendClinicalObservationError(res: Response, err: unknown): boolean {
+  if (err instanceof ClinicalObservationError) {
     res.status(err.status).json({ success: false, error: err.code, message: err.message });
     return true;
   }
@@ -308,6 +318,35 @@ router.get('/body-composition', async (req: Request, res: Response) => {
     res.json({ success: true, readings });
   } catch (err) {
     if (sendBodyCompositionError(res, err)) return;
+    sendError(res, err);
+  }
+});
+
+/**
+ * POST /api/system/clinical-observations
+ * Batch of portal vitals and labs. Each row is inserted or skipped when
+ * (user_id, idempotency_key) already exists. One bad row does not reject
+ * the rest. Units and flags are stored verbatim. This does not award XP.
+ */
+router.post('/clinical-observations', async (req: Request, res: Response) => {
+  try {
+    const { userId } = authOf(req);
+    const result = await importClinicalObservations(userId, req.body ?? {});
+    res.status(200).json({ success: true, ...result });
+  } catch (err) {
+    if (sendClinicalObservationError(res, err)) return;
+    sendError(res, err);
+  }
+});
+
+/** GET /api/system/clinical-observations — metricCode, category, from, to, limit. */
+router.get('/clinical-observations', async (req: Request, res: Response) => {
+  try {
+    const { userId } = authOf(req);
+    const observations = await listClinicalObservations(userId, req.query);
+    res.json({ success: true, observations });
+  } catch (err) {
+    if (sendClinicalObservationError(res, err)) return;
     sendError(res, err);
   }
 });
