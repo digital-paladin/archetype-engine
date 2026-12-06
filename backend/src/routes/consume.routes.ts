@@ -15,6 +15,11 @@ import {
   logConsumption,
   voidConsumption,
 } from '../services/consumption.service';
+import {
+  listRecentConsumables,
+  parseRecentLimit,
+  relogRecentConsumable,
+} from '../services/recentConsumables.service';
 import { emitToUser } from '../realtime/userEmit';
 
 const router = Router();
@@ -109,6 +114,50 @@ router.post('/templates/:id/consume', async (req: Request, res: Response) => {
     return res.json({ success: true, ...result });
   } catch (error) {
     return sendFailure(res, error, '[CONSUME] Template consume failed:');
+  }
+});
+
+// GET /api/consume/recent?limit=20
+// Distinct foods, drinks, and supplements from the existing food log, newest first.
+// Read-only. No new table.
+router.get('/recent', async (req: Request, res: Response) => {
+  const userId = userIdOf(req);
+  if (!userId) return res.status(401).json({ success: false, error: 'Missing user' });
+  try {
+    const limit = parseRecentLimit(req.query.limit);
+    const items = await listRecentConsumables(userId, limit);
+    return res.json({ success: true, limit, items });
+  } catch (error) {
+    return sendFailure(res, error, '[CONSUME] Recent list failed:');
+  }
+});
+
+// POST /api/consume/recent/relog
+// Body: { itemName, idempotencyKey, clientDate? }
+// Copies the newest stored row through logConsumption. consumedAt is the server clock.
+// Diet flags and status effects match a normal log. XP is not awarded.
+// Undo is POST /api/consume/:id/void.
+router.post('/recent/relog', async (req: Request, res: Response) => {
+  const userId = userIdOf(req);
+  if (!userId) return res.status(401).json({ success: false, error: 'Missing user' });
+  try {
+    const result = await relogRecentConsumable(userId, req.body ?? {});
+    if (!result.idempotentReplay) {
+      const water = result.hydration.addedOz;
+      const protein = result.protein.addedGrams;
+      const calories = result.calories;
+      const source = water > 0 && protein === 0 && calories === 0 ? 'water' as const : 'consume' as const;
+      const logNotes = source === 'water'
+        ? `+${water} oz`
+        : [protein > 0 && `+${protein}g protein`, calories > 0 && `${calories} kcal`, result.effectsApplied[0]?.dose]
+          .filter(Boolean)
+          .join(' · ') || undefined;
+      const logEntry = pushLog({ activityType: result.entry.itemName, xp: 0, notes: logNotes, source });
+      emitToUser(io, userId, 'activity-logged', logEntry);
+    }
+    return res.json({ success: true, ...result });
+  } catch (error) {
+    return sendFailure(res, error, '[CONSUME] Relog failed:');
   }
 });
 
