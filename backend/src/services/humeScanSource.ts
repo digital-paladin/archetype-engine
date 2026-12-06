@@ -1,10 +1,10 @@
 /**
  * Hume body-composition scans for weekly and monthly XP.
  *
- * PR #43 (POST /api/system/body-composition, table body_composition_readings)
- * is not on this branch. This module does not import it. When that module
- * is present at runtime, loadHumeScanSource adapts its rows. Until then the
- * loader returns null and scan awards are a no-op unless a source is registered.
+ * Readings come from body_composition_readings. The loader adapts those rows
+ * at runtime so this file does not import the store (the store is optional in
+ * tests that have not registered one). Lean mass is passed through separately
+ * from skeletal muscle.
  */
 
 import { HumeScanReading } from './wearableMetricXp';
@@ -55,6 +55,7 @@ export function adaptBodyCompositionReading(row: Record<string, unknown>): HumeS
     proofRef,
     appRecordId,
     skeletalMuscleMassLb: num(row.skeletalMuscleMassLb ?? row.skeletal_muscle_mass_lb),
+    leanMassLb: num(row.leanMassLb ?? row.lean_mass_lb),
     bodyFatPct: num(row.bodyFatPct ?? row.body_fat_pct),
     weightLb: num(row.weightLb ?? row.weight_lb),
     fatMassLb: num(row.fatMassLb ?? row.fat_mass_lb),

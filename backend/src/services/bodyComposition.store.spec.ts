@@ -29,6 +29,27 @@ function stored(): StoredBodyComposition {
     weightLabel: null,
     biologicalAgeLabel: 'Example Younger',
     metabolicAgeLabel: 'Example Standard',
+    leanMassLb: null,
+    leanMassPct: null,
+    fatMassLb: null,
+    bmi: null,
+    visceralFatIndex: null,
+    subcutaneousFatLb: null,
+    subcutaneousFatPct: null,
+    agRatioPct: null,
+    androidFatLb: null,
+    gynoidFatLb: null,
+    bmrKcal: null,
+    leanMassLabel: null,
+    fatMassLabel: null,
+    bmiLabel: null,
+    visceralFatLabel: null,
+    subcutaneousFatLabel: null,
+    agRatioLabel: null,
+    androidFatLabel: null,
+    gynoidFatLabel: null,
+    bmrLabel: null,
+    edits: [],
     createdAt: '2026-01-15T15:01:00.000Z',
   };
 }
@@ -86,5 +107,21 @@ describe('body composition row mapping', () => {
     expect(back.userId).toBe('player-1');
     expect(back.measuredAt).toBe('2026-01-15T15:00:00.000Z');
     expect(back.sleepGrade).toBe('A-');
+    expect(back.leanMassLb).toBeNull();
+    expect(back.edits).toEqual([]);
+  });
+
+  it('omits unset 020 columns on insert and writes them when lean mass is present', () => {
+    expect(readingToRow(stored()).lean_mass_lb).toBeUndefined();
+    expect(readingToRow(stored()).edits).toBeUndefined();
+    const withLean = readingToRow({ ...stored(), leanMassLb: 120.5, skeletalMuscleMassLb: 50.25 });
+    expect(withLean.lean_mass_lb).toBe(120.5);
+    expect(withLean.skeletal_muscle_mass_lb).toBe(50.25);
+    const corrected = readingToRow(
+      { ...stored(), leanMassLb: null, edits: [{ idempotencyKey: 'fix-1', reason: null, changes: ['measuredAt: a -> b'], previous: {}, at: '2026-11-09T18:00:00.000Z', source: 'service' }] },
+      { includeExtensions: true },
+    );
+    expect(corrected.lean_mass_lb).toBeNull();
+    expect(corrected.edits).toHaveLength(1);
   });
 });

@@ -3,7 +3,7 @@
  * POST /api/system/body-composition — player session or system service key.
  * GET  /api/system/body-composition — same credentials.
  * GET  /api/body-composition — player session only.
- * A reading does not award XP.
+ * A reading in the 3-day window pays the weekly Hume scan through the wearable awarder.
  */
 
 import request from 'supertest';
@@ -21,8 +21,15 @@ import {
   MemoryBodyCompositionStore,
   setBodyCompositionStore,
 } from '../services/bodyComposition.store';
+import {
+  MemoryWearableXpAwardStore,
+  setWearableXpAwardStore,
+} from '../services/wearableXpAward.store';
+import { setWearableAwardNow } from '../services/wearableMetricXp.service';
 
 const mockGetUser = jest.fn();
+const mockLogActivity = jest.fn();
+const mockPersist = jest.fn();
 
 jest.mock('../lib/supabase', () => ({
   getSupabaseAuth: () => ({
@@ -39,16 +46,19 @@ jest.mock('../lib/supabase', () => ({
 
 jest.mock('../services/data/dataService', () => ({
   getDataService: () => ({
-    logActivity: () => {
-      throw new Error('body composition must not log activity');
-    },
+    logActivity: (...args: unknown[]) => mockLogActivity(...args),
     appendXPHistory: () => {
-      throw new Error('body composition must not award XP');
+      throw new Error('body composition must not write XP history directly');
     },
     upsertCharacterStats: () => {
-      throw new Error('body composition must not award XP');
+      throw new Error('body composition must not write stats directly');
     },
   }),
+}));
+
+jest.mock('../services/xpAward.service', () => ({
+  ...jest.requireActual('../services/xpAward.service'),
+  persistClassXpAwards: (...args: unknown[]) => mockPersist(...args),
 }));
 
 import systemRouter from './system.routes';
@@ -113,11 +123,22 @@ const sparse = {
   xp: 99999,
 };
 
+const AWARD_NOW = new Date('2026-11-11T18:00:00.000Z');
+
 beforeEach(() => {
   setBodyCompositionStore(new MemoryBodyCompositionStore());
   setSystemQuestStore(new MemorySystemQuestStore());
   setServiceCredentialStore(new MemoryServiceCredentialStore());
+  setWearableXpAwardStore(new MemoryWearableXpAwardStore());
+  setWearableAwardNow(() => AWARD_NOW);
   mockGetUser.mockReset().mockResolvedValue({ data: { user: null }, error: { message: 'invalid' } });
+  mockLogActivity.mockReset().mockResolvedValue(undefined);
+  mockPersist.mockReset().mockResolvedValue([]);
+});
+
+afterEach(() => {
+  setWearableXpAwardStore(null);
+  setWearableAwardNow(null);
 });
 
 describe('POST /api/system/body-composition', () => {
@@ -130,7 +151,7 @@ describe('POST /api/system/body-composition', () => {
     expect(res.body.error).toBe('invalid_body_composition');
   });
 
-  it('stores a reading, replays the key, and does not award XP', async () => {
+  it('stores a reading outside the award window and does not pay XP', async () => {
     const created = await request(userApp()).post('/api/system/body-composition').send(sparse);
     expect(created.status).toBe(201);
     expect(created.body.success).toBe(true);
@@ -140,6 +161,9 @@ describe('POST /api/system/body-composition', () => {
     expect(created.body.reading.sleepGrade).toBe('A-');
     expect(created.body.reading.bodyFatLabel).toBe('Example High');
     expect(created.body.reading).not.toHaveProperty('xp');
+    expect(created.body.xpApplied).toMatchObject({ xp: 0, reason: 'outside_window', countsTowardPassiveCap: false });
+    expect(mockLogActivity).not.toHaveBeenCalled();
+    expect(mockPersist).not.toHaveBeenCalled();
 
     const replay = await request(userApp()).post('/api/system/body-composition').send({
       ...sparse,
@@ -201,6 +225,117 @@ describe('GET /api/body-composition', () => {
     expect(res.body.readings).toHaveLength(1);
     expect(res.body.readings[0].weightLb).toBe(160.4);
     expect(res.body.readings[0].idempotencyKey).toBe('scale-example-002');
+  });
+
+  it('pays the weekly Hume scan once, then nothing for the same ISO week', async () => {
+    const first = await request(userApp()).post('/api/system/body-composition').send({
+      ...sparse,
+      idempotencyKey: 'hume-body:2026-11-09',
+      measuredAt: '2026-11-09T18:00:00.000Z',
+      leanMassLb: 120,
+      skeletalMuscleMassLb: 50,
+    });
+    expect(first.status).toBe(201);
+    expect(first.body.xpApplied).toMatchObject({
+      xp: 15,
+      replay: false,
+      dedupeKey: 'wearable:hume-scan:2026-W46',
+      className: 'Warrior',
+      awardDate: '2026-11-09',
+    });
+    expect(first.body.reading.leanMassLb).toBe(120);
+    expect(first.body.reading.skeletalMuscleMassLb).toBe(50);
+
+    const sameWeek = await request(userApp()).post('/api/system/body-composition').send({
+      ...sparse,
+      idempotencyKey: 'hume-body:2026-11-10',
+      measuredAt: '2026-11-10T18:00:00.000Z',
+      leanMassLb: 121,
+    });
+    expect(sameWeek.status).toBe(201);
+    expect(sameWeek.body.xpApplied).toMatchObject({
+      xp: 0,
+      replay: true,
+      previouslyAwarded: 15,
+      dedupeKey: 'wearable:hume-scan:2026-W46',
+    });
+
+    const priorWeek = await request(userApp()).post('/api/system/body-composition').send({
+      ...sparse,
+      idempotencyKey: 'hume-body:2026-11-08',
+      measuredAt: '2026-11-08T18:00:00.000Z',
+    });
+    expect(priorWeek.body.xpApplied).toMatchObject({
+      xp: 15,
+      dedupeKey: 'wearable:hume-scan:2026-W45',
+    });
+    expect(mockPersist).toHaveBeenCalledTimes(2);
+    expect(mockLogActivity).toHaveBeenCalledTimes(2);
+  });
+
+  it('corrects measuredAt once per correction key and can pay the week the new time falls in', async () => {
+    const created = await request(userApp()).post('/api/system/body-composition').send({
+      ...sparse,
+      idempotencyKey: 'hume-body:wrong-day',
+      measuredAt: '2026-01-15T15:00:00.000Z',
+    });
+    expect(created.body.xpApplied.xp).toBe(0);
+
+    const corrected = await request(userApp())
+      .patch(`/api/system/body-composition/${created.body.reading.id}`)
+      .send({
+        idempotencyKey: 'fix-measured-at',
+        reason: 'screenshot was Monday',
+        measuredAt: '2026-11-09T18:00:00.000Z',
+      });
+    expect(corrected.status).toBe(200);
+    expect(corrected.body.idempotentReplay).toBe(false);
+    expect(corrected.body.reading.measuredAt).toBe('2026-11-09T18:00:00.000Z');
+    expect(corrected.body.reading.healthScore).toBe(111);
+    expect(corrected.body.xpApplied.xp).toBe(15);
+    expect(corrected.body.changes[0]).toContain('measuredAt:');
+
+    const replay = await request(userApp())
+      .patch(`/api/system/body-composition/${created.body.reading.id}`)
+      .send({
+        idempotencyKey: 'fix-measured-at',
+        measuredAt: '2026-11-10T18:00:00.000Z',
+        leanMassLb: 140,
+      });
+    expect(replay.body.idempotentReplay).toBe(true);
+    expect(replay.body.reading.measuredAt).toBe('2026-11-09T18:00:00.000Z');
+    expect(replay.body.reading.leanMassLb).toBeNull();
+    expect(replay.body.xpApplied).toMatchObject({ xp: 0, replay: true, previouslyAwarded: 15 });
+
+    const missingKey = await request(userApp())
+      .patch(`/api/system/body-composition/${created.body.reading.id}`)
+      .send({ leanMassLb: 130 });
+    expect(missingKey.status).toBe(400);
+    expect(missingKey.body.message).toMatch(/idempotencyKey/);
+  });
+
+  it('pays the scan when passive XP for that day is already at 40', async () => {
+    const awards = new MemoryWearableXpAwardStore();
+    await awards.insert({
+      userId: 'player-1',
+      dedupeKey: 'wearable:sleep:2026-11-09',
+      metric: 'sleep',
+      awardDate: '2026-11-09',
+      source: 'oura',
+      activityType: 'recovery-wearable-sleep',
+      className: 'Warrior',
+      xpAwarded: 40,
+    });
+    setWearableXpAwardStore(awards);
+    const res = await request(userApp()).post('/api/system/body-composition').send({
+      ...sparse,
+      idempotencyKey: 'hume-body:capped',
+      measuredAt: '2026-11-09T18:00:00.000Z',
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.xpApplied.xp).toBe(15);
+    expect(res.body.xpApplied.countsTowardPassiveCap).toBe(false);
+    expect(await awards.passiveXpOnDate('player-1', '2026-11-09')).toBe(40);
   });
 
   it('rejects a bad limit', async () => {
