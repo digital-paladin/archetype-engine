@@ -120,5 +120,32 @@ for (const viewport of VIEWPORTS) {
         expect(Math.abs(after!.y - before!.y)).toBeLessThan(16);
       }
     });
+
+    test('gear toggle is on the stage and the canvas has a drawing buffer', async ({ page }) => {
+      const toggle = page.locator('[data-testid="gear-toggle"]');
+      const canvas = page.locator('[data-testid="character-canvas"]');
+      await expect(toggle).toBeVisible();
+      await expect(canvas).toBeVisible();
+
+      const box = await canvas.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.width).toBeGreaterThan(80);
+      expect(box!.height).toBeGreaterThan(120);
+      const buffer = await canvas.evaluate((el: HTMLCanvasElement) => ({ w: el.width, h: el.height }));
+      expect(buffer.w).toBeGreaterThan(80);
+      expect(buffer.h).toBeGreaterThan(120);
+
+      // Phone 473 and desktop 1280 are the widths the stage has to keep painting.
+      if (viewport.width === 473 || viewport.width === 1280) {
+        expect(box!.x).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width + 1);
+        expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height + 1);
+      }
+
+      await toggle.click();
+      await expect(page.locator('[data-testid="gear-slot-helm"]')).toBeChecked();
+      await expect(page.locator('[data-testid="gear-slot-pauldron_L"]')).toBeChecked();
+      await expect(page.locator('[data-testid="gear-slot-pauldron_R"]')).toBeChecked();
+    });
   });
 }

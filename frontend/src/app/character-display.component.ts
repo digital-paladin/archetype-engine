@@ -2,6 +2,8 @@ import { Component, OnInit, OnDestroy, ViewChild, ElementRef, AfterViewInit, Inp
 import { CommonModule } from '@angular/common';
 import { Subscription } from 'rxjs';
 import { ThreeCharacterService, ActivityAnimation } from './three-character.service';
+import { GearService } from './gear.service';
+import { GEAR_SLOT_LABEL, GEAR_SLOTS, GearSlot } from './gear-manifest';
 import { ActionTrackerService, ActiveAction } from './action-tracker.service';
 import { ActionTrackerComponent } from './action-tracker.component';
 import { BodyStatusService } from './body-status.service';
@@ -68,6 +70,17 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
           <button type="button" class="view-btn" (click)="zoomIn()" title="Zoom in">+</button>
           <button type="button" class="view-btn" (click)="zoomOut()" title="Zoom out">−</button>
           <button type="button" class="view-btn" (click)="resetCamera()" title="Reset full-body view" aria-label="Reset full-body view">↺</button>
+          <button type="button" class="view-btn gear-toggle" data-testid="gear-toggle"
+            [attr.aria-expanded]="gearOpen()" (click)="toggleGearPanel()" title="Show or hide armor">Gear</button>
+        </div>
+        <div class="gear-slots" *ngIf="gearOpen()" data-testid="gear-slots">
+          <label class="gear-slot" *ngFor="let slot of gearSlots">
+            <input type="checkbox"
+              [attr.data-testid]="'gear-slot-' + slot"
+              [checked]="isGearOn(slot)"
+              (change)="onGearSlot(slot, $event)">
+            {{ gearLabel(slot) }}
+          </label>
         </div>
         <div class="xp-bar-container">
           <div class="xp-bar">
@@ -359,6 +372,30 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
       color: var(--eso-gold-bright, #f2c96a);
     }
 
+    .gear-toggle { padding: 0 5px; letter-spacing: 0.3px; }
+    .gear-toggle[aria-expanded='true'] {
+      border-color: var(--eso-gold, #c9a84c);
+      color: var(--eso-gold-bright, #f2c96a);
+    }
+
+    .gear-slots {
+      flex: 1 1 100%;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 2px 8px;
+    }
+
+    .gear-slot {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 9px;
+      font-family: 'Cinzel', serif;
+      letter-spacing: 0.2px;
+      color: var(--eso-text-dim, #a08858);
+    }
+
     .character-log-hint {
       flex: 1 1 100%;
       margin: 0;
@@ -396,6 +433,10 @@ export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestr
 
   @ViewChild(BodyStatusModalComponent) bodyStatusModal?: BodyStatusModalComponent;
 
+  readonly gearSlots = GEAR_SLOTS;
+  gearOpen = signal(false);
+  private destroyed = false;
+
   floatingTexts: Array<{ text: string; x: number; y: number; size: string; id: number }> = [];
   /** Signal so marker positions painted from the render loop update under zoneless change detection. */
   bodyStatusMarkers = signal<Array<{ id: string; xPct: number; yPct: number; color: string; name: string; severity: string }>>([]);
@@ -423,7 +464,8 @@ export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestr
   constructor(
     private threeService: ThreeCharacterService,
     private actionTracker: ActionTrackerService,
-    private bodyStatusService: BodyStatusService
+    private bodyStatusService: BodyStatusService,
+    private gearService: GearService,
   ) {}
 
   ngOnInit(): void {
@@ -457,8 +499,19 @@ export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestr
 
     const modelPath = this.getModelPathForLevel(this.characterLevel);
     const loadModel = (path: string): Promise<void> =>
-      this.threeService.loadCharacter(path).then(() => {
+      this.threeService.loadCharacter(path).then(async () => {
+        if (this.destroyed) return;
+        const root = this.threeService.getCharacterRoot();
+        if (root) {
+          try {
+            await this.gearService.mount(root, this.characterLevel);
+          } catch (error) {
+            console.warn('[Gear] Could not attach armor', error);
+          }
+        }
+        if (this.destroyed) return;
         this.modelLoaded = true;
+        canvas.setAttribute('data-model-state', 'ready');
         this.threeService.animate();
         // Replay whatever animation was requested (e.g. by clicking the ACM
         // tab) while the model was still loading, instead of dropping it and
@@ -489,6 +542,8 @@ export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestr
   }
 
   ngOnDestroy(): void {
+    this.destroyed = true;
+    this.gearService.destroy();
     this.canvasEl?.removeEventListener('wheel', this.onCanvasWheel);
     this.resizeObserver?.disconnect();
     if (this.boundRecomputeMarkers) this.threeService.offFrame(this.boundRecomputeMarkers);
@@ -593,6 +648,23 @@ export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestr
   zoomIn(): void { this.threeService.dolly(-0.4); }
   zoomOut(): void { this.threeService.dolly(0.4); }
   resetCamera(): void { this.threeService.resetView(); }
+
+  toggleGearPanel(): void {
+    this.gearOpen.update((open) => !open);
+  }
+
+  gearLabel(slot: GearSlot): string {
+    return GEAR_SLOT_LABEL[slot];
+  }
+
+  isGearOn(slot: GearSlot): boolean {
+    return this.gearService.isEquipped(slot);
+  }
+
+  onGearSlot(slot: GearSlot, event: Event): void {
+    const checked = (event.target as HTMLInputElement).checked;
+    void this.gearService.setSlot(slot, checked, this.characterLevel);
+  }
 
   /** A click (not a drag) on the model opens the add-condition modal for that region. */
   logTappedBodyPart(event: { clientX: number; clientY: number; currentTarget: EventTarget | null }): void {
