@@ -67,7 +67,8 @@ describe('QuickSlotsComponent', () => {
   function flushGets(): void {
     const pending = httpMock.match(req => req.method === 'GET');
     for (const req of pending) {
-      if (req.request.url.includes('/templates')) req.flush({ success: true, templates: [slot()] });
+      if (req.request.url.includes('/recent')) req.flush({ success: true, limit: 20, items: [] });
+      else if (req.request.url.includes('/templates')) req.flush({ success: true, templates: [slot()] });
       else req.flush({ success: true, date: '2026-12-05', entries: [entry()], proteinGrams: 0, mealCount: 0, hydrationOz: 16 });
     }
     fixture.detectChanges();
@@ -154,6 +155,12 @@ describe('QuickSlotsComponent', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('mounts the recent consumables section in the logging panel', () => {
+    expect(fixture.nativeElement.querySelector('[data-testid="recent-consumables"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[data-testid="recent-empty"]')?.textContent)
+      .toContain('No recent foods, drinks, or supplements.');
   });
 
   it('saves a logged entry as a quick slot', () => {

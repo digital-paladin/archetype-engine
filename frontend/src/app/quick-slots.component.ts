@@ -2,6 +2,7 @@ import { Component, OnDestroy, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { environment } from '../environments/environment';
+import { RecentConsumablesComponent } from './recent-consumables.component';
 
 const SLOT_LIMIT = 8;
 const LONG_PRESS_MS = 550;
@@ -59,7 +60,7 @@ interface ToastState {
 @Component({
   selector: 'app-quick-slots',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, RecentConsumablesComponent],
   template: `
     <section class="qs-panel eso-panel" data-testid="quick-slots">
       <h3 class="eso-panel-title">Quick slots</h3>
@@ -125,6 +126,8 @@ interface ToastState {
           <button type="button" (click)="cancelEdit()">Cancel</button>
         </form>
       }
+
+      <app-recent-consumables (changed)="reloadFromRecent()"></app-recent-consumables>
 
       <div class="qs-log" data-testid="consumption-log">
         <h4 class="qs-log-title">Consumption log</h4>
@@ -325,6 +328,10 @@ export class QuickSlotsComponent implements OnDestroy {
     if (entry.protein > 0) bits.push(`${formatNum(entry.protein)}g protein`);
     if (entry.calories > 0) bits.push(`${formatNum(entry.calories)} kcal`);
     return bits.join(' · ');
+  }
+
+  reloadFromRecent(): void {
+    this.refresh();
   }
 
   private refresh(): void {
