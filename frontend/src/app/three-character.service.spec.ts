@@ -7,7 +7,7 @@
 // character/camera fields directly.
 
 import * as THREE from 'three';
-import { ThreeCharacterService, BODY_PART_BONE_MAP } from './three-character.service';
+import { ThreeCharacterService, BODY_PART_BONE_MAP, cappedPixelRatio } from './three-character.service';
 import { BodyPart } from './body-status.interface';
 
 function makeCameraLookingAtOrigin(): THREE.PerspectiveCamera {
@@ -184,12 +184,48 @@ describe('full-body framing', () => {
 
     const foot = projectY(camera, 0.02);
     const head = projectY(camera, 1.75);
-    // Feet stay in the lower third with margin under them; the head stays in frame.
-    expect(foot).toBeGreaterThan(60);
-    expect(foot).toBeLessThan(76);
-    expect(head).toBeGreaterThan(12);
-    expect(head).toBeLessThan(34);
+    // Full-body frame: feet near the bottom, head near the top, both on screen.
+    expect(foot).toBeGreaterThan(72);
+    expect(foot).toBeLessThan(94);
+    expect(head).toBeGreaterThan(6);
+    expect(head).toBeLessThan(30);
     expect(head).toBeLessThan(foot);
+  });
+
+  it('pulls back on a narrow pane and moves closer when the pane is wide', () => {
+    const narrow = new THREE.PerspectiveCamera(45, 0.45, 0.1, 1000);
+    const svc = new ThreeCharacterService();
+    (svc as any).camera = narrow;
+    svc.resetView();
+    narrow.updateMatrixWorld(true);
+    const hand = new THREE.Vector3(0.55, 1.15, 0.1).project(narrow);
+    expect(Math.abs(hand.x)).toBeLessThan(0.92);
+    const narrowZ = narrow.position.z;
+
+    const wide = new THREE.PerspectiveCamera(45, 1.15, 0.1, 1000);
+    (svc as any).camera = wide;
+    svc.resetView();
+    expect(wide.position.z).toBeLessThan(narrowZ - 0.4);
+  });
+
+  it('reframes on resize until the player orbits', () => {
+    const camera = new THREE.PerspectiveCamera(45, 0.45, 0.1, 1000);
+    const svc = new ThreeCharacterService();
+    const setSize = vi.fn();
+    (svc as any).camera = camera;
+    (svc as any).renderer = { setSize, setPixelRatio() {} };
+    svc.resetView();
+    const narrowZ = camera.position.z;
+
+    svc.onWindowResize(920, 800);
+    expect(setSize).toHaveBeenCalledWith(920, 800, false);
+    expect(camera.aspect).toBeCloseTo(920 / 800, 5);
+    expect(camera.position.z).toBeLessThan(narrowZ - 0.3);
+
+    svc.orbitBy(0.6, 0);
+    const orbitedX = camera.position.x;
+    svc.onWindowResize(360, 800);
+    expect(camera.position.x).toBeCloseTo(orbitedX, 5);
   });
 
   it('orbits, dollies, and clamps zoom around the full-body target', () => {
@@ -197,7 +233,7 @@ describe('full-body framing', () => {
     const svc = new ThreeCharacterService();
     (svc as any).camera = camera;
     svc.resetView();
-    const target = new THREE.Vector3(0, 0.7, 0);
+    const target = new THREE.Vector3(0, 0.9, 0);
     const start = camera.position.clone();
 
     svc.orbitBy(0.5, 0);
@@ -213,8 +249,9 @@ describe('full-body framing', () => {
 
     svc.resetView();
     expect(camera.position.x).toBeCloseTo(0, 5);
-    expect(camera.position.y).toBeCloseTo(0.78, 5);
-    expect(camera.position.z).toBeCloseTo(4.4, 5);
+    expect(camera.position.z).toBeGreaterThan(2);
+    expect(camera.position.y).toBeGreaterThan(0.9);
+    expect(camera.position.y).toBeLessThan(1.15);
   });
 });
 
@@ -296,5 +333,91 @@ describe('onFrame / offFrame', () => {
     svc.onFrame(() => {});
     svc.dispose();
     expect((svc as any).frameCallbacks).toHaveLength(0);
+    expect((svc as any).animationFrameId).toBeNull();
+  });
+});
+
+describe('cappedPixelRatio', () => {
+  it('caps a high device pixel ratio and rejects empty values', () => {
+    expect(cappedPixelRatio(3)).toBe(2);
+    expect(cappedPixelRatio(2)).toBe(2);
+    expect(cappedPixelRatio(1.25)).toBe(1.25);
+    expect(cappedPixelRatio(0)).toBe(1);
+    expect(cappedPixelRatio(undefined)).toBe(1);
+  });
+});
+
+describe('render loop guards', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function bareService() {
+    const svc = new ThreeCharacterService();
+    const render = vi.fn();
+    (svc as any).renderer = { dispose: vi.fn(), render, setSize: vi.fn(), setPixelRatio: vi.fn() };
+    (svc as any).scene = { clear: vi.fn() };
+    (svc as any).camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+    (svc as any).clock = { getDelta: () => 0.016 };
+    return { svc, render };
+  }
+
+  it('ignores a second animate() while a frame is already queued', () => {
+    const { svc } = bareService();
+    const raf = vi.fn().mockReturnValue(11);
+    vi.stubGlobal('requestAnimationFrame', raf);
+    svc.animate();
+    svc.animate();
+    expect(raf).toHaveBeenCalledTimes(1);
+    expect((svc as any).animationFrameId).toBe(11);
+  });
+
+  it('dispose cancels the frame and nulls animationFrameId', () => {
+    const { svc } = bareService();
+    const cancel = vi.fn();
+    vi.stubGlobal('requestAnimationFrame', vi.fn().mockReturnValue(21));
+    vi.stubGlobal('cancelAnimationFrame', cancel);
+    svc.animate();
+    svc.dispose();
+    expect(cancel).toHaveBeenCalledWith(21);
+    expect((svc as any).animationFrameId).toBeNull();
+  });
+
+  it('pauses while the document is hidden and resumes a single loop', () => {
+    const { svc, render } = bareService();
+    let queued = 0;
+    vi.stubGlobal('requestAnimationFrame', vi.fn(() => {
+      queued += 1;
+      return queued;
+    }));
+    const cancel = vi.fn();
+    vi.stubGlobal('cancelAnimationFrame', cancel);
+
+    svc.animate();
+    expect(queued).toBe(1);
+
+    (svc as any).hiddenByDocument = true;
+    (svc as any).syncPlayback();
+    expect(cancel).toHaveBeenCalled();
+    expect((svc as any).animationFrameId).toBeNull();
+
+    const frame = (svc as any).onAnimationFrame.bind(svc);
+    frame();
+    expect(render).not.toHaveBeenCalled();
+
+    (svc as any).hiddenByDocument = false;
+    (svc as any).syncPlayback();
+    expect(queued).toBe(2);
+    svc.animate();
+    expect(queued).toBe(2);
+  });
+
+  it('does not draw while the canvas is off-screen', () => {
+    const { svc, render } = bareService();
+    vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1));
+    (svc as any).hiddenByViewport = true;
+    svc.animate();
+    expect(render).not.toHaveBeenCalled();
+    expect((svc as any).animationFrameId).toBeNull();
   });
 });

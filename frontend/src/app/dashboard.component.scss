@@ -2,14 +2,31 @@
    Dashboard — ESO Layout & Component Styles
    ================================================================ */
 
+/* Desktop locks the dashboard to the viewport so the character pane cannot
+   grow with the tab content. Narrow screens release it and scroll the page. */
+:host {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
 /* ---- Full-Page Game Frame ---- */
 .eso-game-frame {
-  min-height: 100vh;
+  /* Desktop fills the viewport. The character pane and the hotbar stay put;
+     the right column scrolls inside .eso-panel-area. Narrow screens undo this
+     so the document can scroll under a sticky portrait. */
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
   width: 100%;
   display: flex;
   flex-direction: column;
   background-color: var(--eso-bg-primary, #0d0a06);
-  overflow-x: hidden;
+  overflow: hidden;
+  --eso-nav-block: 68px;
 }
 
 /* ---- Top Navigation Bar ---- */
@@ -149,33 +166,74 @@
 /* ---- Two-Column Main Layout ---- */
 .eso-main-layout {
   display: grid;
-  grid-template-columns: 270px 1fr;
-  gap: 18px;
-  padding: 18px 24px 28px;
+  grid-template-columns: clamp(360px, 32vw, 480px) minmax(0, 1fr);
+  gap: 16px;
+  padding: 12px 16px 12px;
   flex: 1;
-  align-items: start;
+  align-items: stretch;
   min-height: 0;
+  overflow: hidden;
 }
 
 .eso-left-column {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  position: sticky;
-  top: 18px;
-  max-height: calc(100vh - 86px);
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
   overflow: hidden;
-  min-width: 0; /* prevent grid item from expanding beyond 1fr track */
 }
 
-/* Objectives stay pinned. Status and the character scroll beneath them. */
-.eso-left-scroll {
+/* The model owns the whole left pane. */
+.eso-char-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 80% 55% at 50% 42%, rgba(70, 48, 14, 0.45), transparent 68%),
+    var(--eso-bg-panel, #120e07);
+  border: 1px solid var(--eso-border, rgba(155,115,38,0.60));
+  box-shadow:
+    inset 0 1px 0 rgba(255,220,150,0.04),
+    0 2px 14px rgba(0,0,0,0.52);
+}
+
+.eso-char-stage app-character-display {
   flex: 1 1 auto;
-  overflow-y: auto;
+  min-height: 0;
+  height: 100%;
+}
+
+/* Status, objectives, and buffs live beside the model so they don't bury it. */
+.eso-context-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(220px, 0.75fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.eso-context-strip .eso-status-panel {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+
+  .eso-panel-title { margin-bottom: 8px; }
+  .eso-stat-group { margin-bottom: 6px; }
+  .eso-divider { margin: 6px 0; }
+}
+
+.eso-context-strip app-objectives-tracker {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+}
+
+.eso-context-strip .eso-buffs-panel {
+  grid-column: 2;
+  grid-row: 2;
 }
 
 /* ---- Panel Content Area (tab-switched) ---- */
@@ -185,6 +243,10 @@
   gap: 16px;
   animation: eso-panel-in 0.22s ease;
   min-width: 0; /* prevent grid item from expanding beyond 1fr track */
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  padding-right: 2px;
 }
 
 @keyframes eso-panel-in {
@@ -459,14 +521,68 @@
     background: var(--eso-gold, #c9a84c);
     border-radius: 50%;
   }
+  .eso-context-strip { grid-template-columns: 1fr; }
+  .eso-context-strip .eso-status-panel,
+  .eso-context-strip app-objectives-tracker,
+  .eso-context-strip .eso-buffs-panel {
+    grid-column: 1;
+    grid-row: auto;
+  }
 }
 
-/* Narrow tablet: collapse two-column layout */
+/* Narrow screens: the model is a sticky left rail. Content scrolls beside it. */
 @media (max-width: 940px) {
-  .eso-top-bar     { grid-template-columns: auto auto auto; height: auto; padding: 8px 12px; }
-  .eso-main-layout { grid-template-columns: 1fr; padding: 12px 14px; }
-  .eso-left-column { position: static; max-height: none; overflow: visible; }
-  .eso-left-scroll { overflow: visible; flex: none; }
+  :host {
+    display: block;
+    height: auto;
+    min-height: 100%;
+    overflow: visible;
+  }
+  .eso-game-frame {
+    height: auto;
+    min-height: 100%;
+    max-height: none;
+    overflow: visible;
+    --eso-nav-block: 64px;
+    --eso-hotbar-block: 340px;
+  }
+  .eso-top-bar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    height: var(--eso-nav-block);
+    padding: 0 12px;
+    background: var(--eso-bg-deep, #060402);
+  }
+  .eso-main-layout {
+    display: grid;
+    grid-template-columns: clamp(140px, 36vw, 280px) minmax(0, 1fr);
+    align-items: start;
+    height: auto;
+    overflow: visible;
+    padding: 8px 8px 16px;
+    gap: 8px;
+  }
+  .eso-left-column {
+    position: sticky;
+    top: var(--eso-nav-block);
+    z-index: 30;
+    height: calc(100dvh - var(--eso-nav-block) - var(--eso-hotbar-block));
+    max-height: calc(100dvh - var(--eso-nav-block) - var(--eso-hotbar-block));
+    width: auto;
+    min-width: 0;
+    background: var(--eso-bg-primary, #0d0a06);
+  }
+  .eso-char-stage { border-left: none; border-right: none; }
+  .eso-panel-area { height: auto; overflow: visible; padding-right: 0; min-width: 0; }
+  .eso-context-strip { grid-template-columns: 1fr; }
+  .eso-context-strip .eso-status-panel,
+  .eso-context-strip app-objectives-tracker,
+  .eso-context-strip .eso-buffs-panel {
+    grid-column: 1;
+    grid-row: auto;
+  }
 }
 
 /* ── Mobile (Samsung S23 ≈ 393 px) ─────────────────────────────────── */
@@ -545,10 +661,19 @@
   .eso-title-sub       { font-size: 8px; }
   .eso-title-ornament  { font-size: 16px; }
 
-  /* Main layout: full-width single column, tighter padding */
-  .eso-main-layout { grid-template-columns: 1fr; padding: 10px 10px 24px; gap: 12px; }
-  .eso-left-column { position: static; max-height: none; overflow: visible; }
-  .eso-left-scroll { overflow: visible; flex: none; }
+  /* Two-row header. The left rail sticks under it and stops above the hotbar. */
+  .eso-game-frame { --eso-nav-block: 108px; }
+  .eso-top-bar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    height: var(--eso-nav-block);
+    max-height: var(--eso-nav-block);
+    overflow: hidden;
+    background: var(--eso-bg-deep, #060402);
+  }
+  .eso-main-layout { padding: 8px 8px 16px; gap: 8px; }
+  .eso-left-column { top: var(--eso-nav-block); }
 
   /* Panels: tighten padding so content breathes on narrow screen */
   .eso-panel { padding: 10px 12px; }

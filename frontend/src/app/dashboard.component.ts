@@ -120,15 +120,29 @@ const NAV_TABS: { id: PanelId; icon: string; label: string }[] = [
       <!-- ══ Two-Column Main Layout ══ -->
       <main class="eso-main-layout">
 
-        <!-- Left Column: Status + Character -->
+        <!-- Left side is only the character. One canvas, never *ngIf'd away. -->
         <aside class="eso-left-column">
+          <section class="eso-char-stage" data-testid="character-stage">
+            <app-character-display
+                [characterLevel]="overallLevelInfo()?.level ?? 32"
+                [characterName]="'Your Archetype'"
+                [currentXP]="daysElapsed()"
+                [maxXP]="365"
+                [xpPercentage]="levelPct()"
+                (bodyStatusMarkerClicked)="onBodyStatusMarkerClicked($event)">
+            </app-character-display>
+          </section>
+        </aside>
 
+        <!-- Right: context strip + the tab that is currently open -->
+        <div class="eso-panel-area">
+
+          <div class="eso-context-strip">
           <app-objectives-tracker
             [food]="foodData()"
             [vitals]="vitalsData()">
           </app-objectives-tracker>
 
-          <div class="eso-left-scroll">
           <!-- Vitality / Status Panel -->
           <section class="eso-panel eso-status-panel">
             <h3 class="eso-panel-title">Status</h3>
@@ -281,28 +295,10 @@ const NAV_TABS: { id: PanelId; icon: string; label: string }[] = [
             </div>
           </section>
 
-          <!-- 3D Character Display -->
-          <section class="eso-panel eso-char-panel">
-            <h3 class="eso-panel-title">Character</h3>
-            <app-character-display
-                [characterLevel]="overallLevelInfo()?.level ?? 32"
-                [characterName]="'Your Archetype'"
-                [currentXP]="daysElapsed()"
-                [maxXP]="365"
-                [xpPercentage]="levelPct()"
-                (bodyStatusMarkerClicked)="onBodyStatusMarkerClicked($event)">
-            </app-character-display>
-          </section>
-          
-          <section class="eso-panel">
+          <section class="eso-panel eso-buffs-panel">
             <app-status-effects-panel [compact]="true"></app-status-effects-panel>
           </section>
           </div>
-
-        </aside>
-
-        <!-- Right: Panel Content Area (switches by activePanel) -->
-        <div class="eso-panel-area">
 
           <!-- ── Character Panel (default) ── -->
           <ng-container *ngIf="activePanel() === 'character'">
