@@ -858,17 +858,16 @@ export class ThreeCharacterService {
       ? this.camera.aspect
       : 0.6;
     const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
-    // ~1.8 unit body fills about 62% of the vertical frame, leaving room
-    // above the head for the name and XP plate.
-    const radiusForHeight = (1.8 / 0.62) / (2 * tan);
-    // Keep a ±0.75 unit margin (hands, sword) inside the horizontal frame.
-    const radiusForWidth = 0.75 / (tan * Math.max(aspect, 0.28));
+    // The name plate sits under the canvas, so the body can fill the frame.
+    const radiusForHeight = (1.8 / 0.78) / (2 * tan);
+    // Keep the hands inside a narrow rail without pulling the body into a speck.
+    const radiusForWidth = 0.62 / (tan * Math.max(aspect, 0.28));
     const radius = THREE.MathUtils.clamp(
       Math.max(radiusForHeight, radiusForWidth),
       ORBIT_RADIUS_MIN,
       ORBIT_RADIUS_MAX,
     );
-    this.orbitTarget.set(0, 1.05, 0);
+    this.orbitTarget.set(0, 0.9, 0);
     this.orbitRadius = radius;
     this.orbitAzimuth = 0;
     const lift = 0.06;

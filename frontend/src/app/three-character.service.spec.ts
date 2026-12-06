@@ -233,7 +233,7 @@ describe('full-body framing', () => {
     const svc = new ThreeCharacterService();
     (svc as any).camera = camera;
     svc.resetView();
-    const target = new THREE.Vector3(0, 1.05, 0);
+    const target = new THREE.Vector3(0, 0.9, 0);
     const start = camera.position.clone();
 
     svc.orbitBy(0.5, 0);

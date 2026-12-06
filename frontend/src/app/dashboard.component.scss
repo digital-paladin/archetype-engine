@@ -530,7 +530,7 @@
   }
 }
 
-/* Narrow tablet: one column, portrait pinned under the nav */
+/* Narrow screens: the model is a sticky left rail. Content scrolls beside it. */
 @media (max-width: 940px) {
   :host {
     display: block;
@@ -544,6 +544,7 @@
     max-height: none;
     overflow: visible;
     --eso-nav-block: 64px;
+    --eso-hotbar-block: 340px;
   }
   .eso-top-bar {
     position: sticky;
@@ -555,26 +556,26 @@
     background: var(--eso-bg-deep, #060402);
   }
   .eso-main-layout {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: clamp(140px, 36vw, 280px) minmax(0, 1fr);
+    align-items: start;
     height: auto;
     overflow: visible;
-    padding: 0 12px 16px;
-    gap: 12px;
+    padding: 8px 8px 16px;
+    gap: 8px;
   }
   .eso-left-column {
     position: sticky;
     top: var(--eso-nav-block);
-    z-index: 40;
-    height: 228px;
-    max-height: 228px;
-    flex: none;
-    width: 100%;
+    z-index: 30;
+    height: calc(100dvh - var(--eso-nav-block) - var(--eso-hotbar-block));
+    max-height: calc(100dvh - var(--eso-nav-block) - var(--eso-hotbar-block));
+    width: auto;
+    min-width: 0;
     background: var(--eso-bg-primary, #0d0a06);
-    box-shadow: 0 10px 18px rgba(0, 0, 0, 0.45);
   }
   .eso-char-stage { border-left: none; border-right: none; }
-  .eso-panel-area { height: auto; overflow: visible; padding-right: 0; }
+  .eso-panel-area { height: auto; overflow: visible; padding-right: 0; min-width: 0; }
   .eso-context-strip { grid-template-columns: 1fr; }
   .eso-context-strip .eso-status-panel,
   .eso-context-strip app-objectives-tracker,
@@ -660,9 +661,7 @@
   .eso-title-sub       { font-size: 8px; }
   .eso-title-ornament  { font-size: 16px; }
 
-  /* Header is two rows. The portrait sticks just under it and stays short
-     so Quick Log and the tabs remain reachable. The canvas only covers the
-     left of this band's height; vertical swipes still scroll (touch-action). */
+  /* Two-row header. The left rail sticks under it and stops above the hotbar. */
   .eso-game-frame { --eso-nav-block: 108px; }
   .eso-top-bar {
     position: sticky;
@@ -673,12 +672,8 @@
     overflow: hidden;
     background: var(--eso-bg-deep, #060402);
   }
-  .eso-main-layout { padding: 0 10px 24px; gap: 12px; }
-  .eso-left-column {
-    top: var(--eso-nav-block);
-    height: 214px;
-    max-height: 214px;
-  }
+  .eso-main-layout { padding: 8px 8px 16px; gap: 8px; }
+  .eso-left-column { top: var(--eso-nav-block); }
 
   /* Panels: tighten padding so content breathes on narrow screen */
   .eso-panel { padding: 10px 12px; }

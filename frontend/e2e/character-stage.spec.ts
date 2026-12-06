@@ -10,10 +10,17 @@
 import { test, expect, type Page } from '@playwright/test';
 
 const VIEWPORTS = [
-  { name: 'phone', width: 393, height: 852, minHeight: 120, sticky: true },
-  { name: 'tablet', width: 768, height: 1024, minHeight: 150, sticky: true },
-  { name: 'desktop', width: 1280, height: 800, minHeight: 360, sticky: false },
+  { name: 'phone', width: 393, height: 852, rail: true },
+  { name: 'phone-473', width: 473, height: 1024, rail: true },
+  { name: 'tablet', width: 768, height: 1024, rail: true },
+  { name: 'desktop', width: 1280, height: 800, rail: false },
 ] as const;
+
+type Box = { x: number; y: number; width: number; height: number };
+
+function overlaps(a: Box, b: Box): boolean {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}
 
 function tab(page: Page, label: string) {
   const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -48,14 +55,18 @@ for (const viewport of VIEWPORTS) {
       await canvas.evaluate((el) => el.setAttribute('data-mounted', 'alive'));
       const box = await canvas.boundingBox();
       expect(box).not.toBeNull();
-      expect(box!.width).toBeGreaterThan(100);
-      expect(box!.height).toBeGreaterThan(viewport.minHeight);
       expect(box!.y).toBeGreaterThanOrEqual(0);
       expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height + 1);
+      expect(box!.x).toBeLessThan(24);
 
-      if (!viewport.sticky) {
-        expect(box!.x).toBeLessThan(48);
+      if (viewport.rail) {
+        expect(box!.width).toBeGreaterThan(viewport.width * 0.22);
+        expect(box!.width).toBeLessThan(viewport.width * 0.42);
+        expect(box!.height).toBeGreaterThan(viewport.height * 0.35);
+        expect(box!.x + box!.width).toBeLessThan(viewport.width * 0.5);
+      } else {
         expect(box!.width).toBeGreaterThan(320);
+        expect(box!.height).toBeGreaterThan(320);
       }
 
       for (const label of ['Skills', 'Health', 'Quests']) {
@@ -70,21 +81,44 @@ for (const viewport of VIEWPORTS) {
       }
     });
 
-    test('pinned portrait stays on screen while the page scrolls', async ({ page }) => {
-      test.skip(!viewport.sticky, 'desktop keeps the model in a fixed left pane');
-
+    test('level card stays off the canvas and the stage stays put while scrolling', async ({ page }) => {
       const canvas = page.locator('[data-testid="character-canvas"]');
+      const card = page.locator('[data-testid="character-level-card"]');
+      const controls = page.locator('[data-testid="character-view-controls"]');
       await expect(canvas).toBeVisible();
+      await expect(card).toBeVisible();
+
+      const before = await canvas.boundingBox();
+      const cardBox = await card.boundingBox();
+      const controlBox = await controls.boundingBox();
+      expect(before).not.toBeNull();
+      expect(cardBox).not.toBeNull();
+      expect(controlBox).not.toBeNull();
+      expect(overlaps(cardBox!, before!)).toBe(false);
+
+      const figure: Box = {
+        x: before!.x + before!.width * 0.18,
+        y: before!.y + before!.height * 0.08,
+        width: before!.width * 0.64,
+        height: before!.height * 0.84,
+      };
+      expect(overlaps(controlBox!, figure)).toBe(false);
+
       await page.evaluate(() => window.scrollTo(0, 900));
       await page.waitForTimeout(100);
 
-      const box = await canvas.boundingBox();
-      expect(box).not.toBeNull();
-      expect(box!.y).toBeGreaterThanOrEqual(0);
-      expect(box!.y).toBeLessThan(viewport.width <= 600 ? 150 : 100);
-      expect(box!.height).toBeGreaterThan(viewport.minHeight);
-      // The portrait does not cover the whole screen, so the page below can scroll.
-      expect(box!.height).toBeLessThan(viewport.height * 0.45);
+      const after = await canvas.boundingBox();
+      const cardAfter = await card.boundingBox();
+      expect(after).not.toBeNull();
+      expect(cardAfter).not.toBeNull();
+      expect(after!.y).toBeGreaterThanOrEqual(0);
+      expect(after!.y).toBeLessThan(viewport.width <= 600 ? 160 : 100);
+      expect(after!.y + after!.height).toBeLessThanOrEqual(viewport.height + 1);
+      expect(overlaps(cardAfter!, after!)).toBe(false);
+      if (viewport.rail) {
+        // Sticky can settle by a few pixels once the header sticks. A scroll-away is hundreds.
+        expect(Math.abs(after!.y - before!.y)).toBeLessThan(16);
+      }
     });
   });
 }

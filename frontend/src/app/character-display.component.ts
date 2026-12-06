@@ -13,7 +13,8 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
   standalone: true,
   imports: [CommonModule, ActionTrackerComponent, BodyStatusModalComponent],
   template: `
-    <div class="character-container">
+    <div class="character-shell">
+      <div class="character-viewport">
       <canvas #canvas class="character-canvas" data-testid="character-canvas"
         aria-label="Character model. Tap a body region to log a condition. Drag to orbit."
         (pointerdown)="onCanvasPointerDown($event)"
@@ -28,18 +29,6 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
         (actionFailed)="handleActionFailed()"
         (actionCancelled)="handleActionCancelled()">
       </app-action-tracker>
-      
-      <div class="character-info">
-        <h2>{{ characterName }}</h2>
-        <div class="level-badge">Level {{ characterLevel }}</div>
-        
-        <div class="xp-bar-container">
-          <div class="xp-bar">
-            <div class="xp-fill" [style.width.%]="xpPercentage"></div>
-          </div>
-          <div class="xp-text">{{ currentXP }} / {{ maxXP }} XP ({{ xpPercentage }}%)</div>
-        </div>
-      </div>
 
       <!-- Floating XP Text -->
       <div class="floating-texts">
@@ -70,31 +59,48 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
         </div>
       </div>
 
-      <div class="character-view-controls">
-        <button type="button" class="view-btn" (click)="zoomIn()" title="Zoom in">+</button>
-        <button type="button" class="view-btn" (click)="zoomOut()" title="Zoom out">−</button>
-        <button type="button" class="view-btn" (click)="resetCamera()" title="Reset full-body view">Reset</button>
       </div>
-      <div class="character-log-hint">Tap a body region to log · drag to orbit</div>
+
+      <div class="character-info" data-testid="character-level-card">
+        <h2>{{ characterName }}</h2>
+        <div class="level-badge">Level {{ characterLevel }}</div>
+        <div class="character-view-controls" data-testid="character-view-controls">
+          <button type="button" class="view-btn" (click)="zoomIn()" title="Zoom in">+</button>
+          <button type="button" class="view-btn" (click)="zoomOut()" title="Zoom out">−</button>
+          <button type="button" class="view-btn" (click)="resetCamera()" title="Reset full-body view" aria-label="Reset full-body view">↺</button>
+        </div>
+        <div class="xp-bar-container">
+          <div class="xp-bar">
+            <div class="xp-fill" [style.width.%]="xpPercentage"></div>
+          </div>
+          <div class="xp-text">{{ currentXP }} / {{ maxXP }} XP ({{ xpPercentage }}%)</div>
+        </div>
+        <p class="character-log-hint">Tap a body region to log · drag to orbit</p>
+      </div>
 
       <app-body-status-modal></app-body-status-modal>
     </div>
   `,
   styles: [`
     :host {
-      display: block;
+      display: flex;
+      flex-direction: column;
       height: 100%;
       min-height: 0;
-      container-name: character-stage;
-      container-type: size;
     }
 
-    .character-container {
-      position: relative;
+    .character-shell {
+      display: flex;
+      flex-direction: column;
       width: 100%;
       height: 100%;
       min-height: 0;
-      background: transparent;
+    }
+
+    .character-viewport {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 0;
       overflow: hidden;
     }
 
@@ -112,44 +118,53 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
     }
 
     .character-info {
-      position: absolute;
-      top: 16px;
-      left: 16px;
-      width: min(280px, calc(100% - 130px));
-      background: rgba(6, 4, 2, 0.85);
-      padding: 14px 16px;
-      border-radius: 2px;
-      border: 1px solid var(--eso-border, rgba(155,115,38,0.50));
-      backdrop-filter: blur(10px);
+      position: relative;
+      flex: 0 0 auto;
+      width: 100%;
       box-sizing: border-box;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 8px;
+      padding: 6px 8px 8px;
+      background: rgba(6, 4, 2, 0.92);
+      border-top: 1px solid var(--eso-border, rgba(155,115,38,0.50));
     }
 
     .character-info h2 {
-      margin: 0 0 6px 0;
-      font-size: 14px;
+      margin: 0;
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 12px;
       color: var(--eso-gold-bright, #f2c96a);
       font-weight: 700;
       font-family: 'Cinzel', serif;
-      letter-spacing: 1.5px;
+      letter-spacing: 0.6px;
     }
 
     .level-badge {
       display: inline-block;
+      flex: 0 0 auto;
       background: transparent;
       color: var(--eso-gold, #c9a84c);
       border: 1px solid var(--eso-gold-mid, #9a7830);
-      padding: 3px 10px;
+      padding: 2px 6px;
       border-radius: 2px;
       font-weight: 700;
       font-size: 10px;
       font-family: 'Cinzel', serif;
-      letter-spacing: 1px;
-      margin-bottom: 10px;
+      letter-spacing: 0.5px;
+      margin: 0;
     }
 
     .xp-bar-container {
+      flex: 1 1 100%;
       width: 100%;
       max-width: 100%;
+      min-width: 0;
     }
 
     .xp-bar {
@@ -318,12 +333,11 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
     }
 
     .character-view-controls {
-      position: absolute;
-      top: 16px;
-      right: 16px;
+      position: relative;
       display: flex;
-      gap: 4px;
-      z-index: 2;
+      gap: 2px;
+      flex: 0 0 auto;
+      margin-left: auto;
     }
 
     .view-btn {
@@ -332,9 +346,11 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
       border: 1px solid var(--eso-gold-dim, #6a5020);
       font-family: 'Cinzel', serif;
       font-size: 11px;
-      letter-spacing: 0.5px;
-      min-width: 32px;
-      padding: 4px 8px;
+      letter-spacing: 0;
+      min-width: 22px;
+      height: 22px;
+      padding: 0 4px;
+      line-height: 20px;
       cursor: pointer;
     }
 
@@ -344,17 +360,14 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
     }
 
     .character-log-hint {
-      position: absolute;
-      left: 0;
-      right: 0;
-      bottom: 8px;
+      flex: 1 1 100%;
+      margin: 0;
       text-align: center;
-      font-size: 10px;
-      letter-spacing: 0.4px;
+      font-size: 9px;
+      letter-spacing: 0.3px;
       color: var(--eso-text-dim, #a08858);
       font-family: 'Cinzel', serif;
       pointer-events: none;
-      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
     }
 
     @keyframes body-status-pulse {
@@ -362,36 +375,10 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
       50%      { transform: translate(-50%, -50%) scale(1.35); opacity: 0.7; }
     }
 
-    /* Short pinned portrait: nameplate sits under the canvas so it does not cover the feet. */
-    @container character-stage (max-height: 280px) {
-      .character-container { display: flex; flex-direction: column; }
-      .character-canvas { flex: 1 1 auto; height: auto; min-height: 0; width: 100%; }
-      .character-info {
-        position: relative;
-        top: auto;
-        left: auto;
-        bottom: auto;
-        flex-shrink: 0;
-        width: 100%;
-        max-width: none;
-        padding: 6px 8px;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-      }
-      .character-info h2 { font-size: 11px; margin: 0; }
-      .level-badge { margin: 0; padding: 2px 6px; }
-      .xp-bar-container { width: 88px; }
+    @media (max-width: 940px) {
+      .character-log-hint { display: none; }
+      .character-info h2 { font-size: 10px; letter-spacing: 0.2px; }
       .xp-text { display: none; }
-      .character-log-hint { display: none; }
-      .character-view-controls { top: 8px; right: 8px; }
-      .view-btn { min-width: 28px; padding: 2px 6px; font-size: 10px; }
-    }
-
-    @container character-stage (max-width: 280px) {
-      .character-info { width: calc(100% - 12px); max-width: calc(100% - 12px); }
-      .character-view-controls { top: auto; bottom: 8px; right: 6px; }
-      .character-log-hint { display: none; }
     }
   `]
 })
