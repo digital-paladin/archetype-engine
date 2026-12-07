@@ -303,6 +303,10 @@ Consume calls the same `logConsumption` path as `POST /api/consume`, so diet-fla
 
 There was no delete for a consumption row. `POST /api/consume/:id/void` removes one entry that was logged in the last 10 minutes (`loggedAt`, or `consumedAt` on a row written before `loggedAt` existed) and reverses that entry's protein, meal count, hydration, and status effects. The Nutrition quick-slot toast keeps an Undo button for 5 seconds and calls this route. A second void of the same id is `404`. An older entry is `409` with `error: "void_expired"`.
 
+### Recent consumables
+
+`GET /api/consume/recent?limit=20` lists distinct foods, drinks, and supplements from the existing food log, newest first. It is read-only and does not add a table. `POST /api/consume/recent/relog` copies the last stored row through `logConsumption` with `consumedAt` set to the server clock, so diet flags and status effects match a normal log and added sugar still applies Sugar Rush. A repeated idempotency key does not log a second row. The call awards no XP. Undo uses the void route above. Pinning calls `POST /api/consume/templates` with `pinned: true`. Details are in `docs/RECENT-CONSUMABLES.md`.
+
 Apply `supabase/migrations/021_consume_templates.sql` before these routes are used. Do not apply it to production until the owner confirms. See the top of that file. `019` is still only on open PR #54, so this migration is `021` and may need a renumber if another branch takes that number first.
 
 ## Catalogue
