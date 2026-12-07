@@ -34,6 +34,13 @@ const ORBIT_RADIUS_MIN = 1.6;
 const ORBIT_RADIUS_MAX = 7.5;
 const ORBIT_POLAR_MIN = 0.35;
 const ORBIT_POLAR_MAX = 1.75;
+/** Phone DPR of 3 paints 9× the pixels of a CSS pixel. 2 is enough for a sharp model. */
+export const MAX_PIXEL_RATIO = 2;
+
+export function cappedPixelRatio(devicePixelRatio: number | undefined): number {
+  const dpr = devicePixelRatio && devicePixelRatio > 0 ? devicePixelRatio : 1;
+  return Math.min(dpr, MAX_PIXEL_RATIO);
+}
 export const BODY_PART_BONE_MAP: Record<BodyPart, BodyPartBoneAnchor> = {
   head:             { bone: 'Head',        anchor: 'joint' },
   neck:             { bone: 'Neck',        anchor: 'joint' },
@@ -84,6 +91,14 @@ export class ThreeCharacterService {
   private orbitPolar = Math.PI / 2;
   private readonly raycaster = new THREE.Raycaster();
   private readonly ndcPointer = new THREE.Vector2();
+  /** True after the player orbits or zooms, so a resize does not snap the camera back. */
+  private framingLocked = false;
+  private hiddenByDocument = false;
+  private hiddenByViewport = false;
+  private disposed = false;
+  private wasPaused = false;
+  private intersectionObserver: IntersectionObserver | null = null;
+  private onVisibilityChange: (() => void) | null = null;
 
   constructor() {}
 
@@ -101,8 +116,6 @@ export class ThreeCharacterService {
     // Scene setup
     this.scene = new THREE.Scene();
     this.scene.background = null; // Transparent — ESO panel background shows through
-
-    // DEBUG: Canvas dimensions
 
     // If canvas has zero size, renderer will be invisible — force minimum
     const width  = canvas.clientWidth  || 240;
@@ -123,17 +136,10 @@ export class ThreeCharacterService {
       antialias: true,
       alpha: true 
     });
-    this.renderer.setSize(width, height);
-    this.renderer.setPixelRatio(window.devicePixelRatio);
+    this.renderer.setPixelRatio(cappedPixelRatio(window.devicePixelRatio));
+    // Leave CSS width/height alone so the stage can resize with the layout.
+    this.renderer.setSize(width, height, false);
     this.renderer.shadowMap.enabled = true;
-
-    // DEBUG: Add a bright test cube so we know the renderer works regardless of model
-    const testGeo = new THREE.BoxGeometry(0.5, 0.5, 0.5);
-    const testMat = new THREE.MeshBasicMaterial({ color: 0xc9a84c, wireframe: false });
-    const testCube = new THREE.Mesh(testGeo, testMat);
-    testCube.position.set(0, 1.2, 0);
-    testCube.name = 'DEBUG_CUBE';
-    this.scene.add(testCube);
 
     // Lighting (3-point lighting for character)
     const keyLight = new THREE.DirectionalLight(0xffffff, 1.0);
@@ -161,8 +167,37 @@ export class ThreeCharacterService {
     ground.receiveShadow = true;
     this.scene.add(ground);
 
-    // Render one frame immediately so test cube appears before model loads
-    this.renderer.render(this.scene, this.camera);
+    this.hiddenByDocument = document.visibilityState === 'hidden';
+    this.bindVisibility(canvas);
+
+    // One still frame so the stage isn't blank while the GLB loads.
+    if (!this.hiddenByDocument) this.renderer.render(this.scene, this.camera);
+  }
+
+  private bindVisibility(canvas: HTMLCanvasElement): void {
+    this.unbindVisibility();
+    this.onVisibilityChange = () => {
+      this.hiddenByDocument = document.visibilityState === 'hidden';
+      this.syncPlayback();
+    };
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
+
+    if (typeof IntersectionObserver === 'undefined') return;
+    this.intersectionObserver = new IntersectionObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      this.hiddenByViewport = !entry?.isIntersecting;
+      this.syncPlayback();
+    });
+    this.intersectionObserver.observe(canvas);
+  }
+
+  private unbindVisibility(): void {
+    if (this.onVisibilityChange) {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
+      this.onVisibilityChange = null;
+    }
+    this.intersectionObserver?.disconnect();
+    this.intersectionObserver = null;
   }
 
   async loadCharacter(modelPath: string): Promise<void> {
@@ -183,10 +218,6 @@ export class ThreeCharacterService {
             const scale = 1.8 / size.y;
             this.character.scale.setScalar(scale);
           }
-
-          // Remove debug cube
-          const debugCube = this.scene.getObjectByName('DEBUG_CUBE');
-          if (debugCube) this.scene.remove(debugCube);
 
           this.character.traverse((node) => {
             if ((node as THREE.Mesh).isMesh) node.castShadow = true;
@@ -681,16 +712,55 @@ export class ThreeCharacterService {
     orbit();
   }
 
+  /**
+   * Starts the render loop. A second call while a frame is already queued does
+   * nothing, so a model retry cannot spin a second requestAnimationFrame chain.
+   */
   animate(): void {
-    this.animationFrameId = requestAnimationFrame(() => this.animate());
+    this.queueFrame();
+  }
+
+  private get renderSuspended(): boolean {
+    return this.disposed || this.hiddenByDocument || this.hiddenByViewport;
+  }
+
+  private queueFrame(): void {
+    if (this.animationFrameId !== null || this.renderSuspended || !this.renderer) return;
+    this.animationFrameId = requestAnimationFrame(() => this.onAnimationFrame());
+  }
+
+  private onAnimationFrame(): void {
+    this.animationFrameId = null;
+    if (this.renderSuspended || !this.renderer || !this.scene || !this.camera) return;
 
     const delta = this.clock.getDelta();
-    if (this.mixer) {
-      this.mixer.update(delta);
-    }
-
+    if (this.mixer) this.mixer.update(delta);
     this.renderer.render(this.scene, this.camera);
-    this.frameCallbacks.forEach(cb => cb());
+    const callbacks = this.frameCallbacks.slice();
+    for (const cb of callbacks) cb();
+    this.queueFrame();
+  }
+
+  private cancelFrame(): void {
+    if (this.animationFrameId !== null) {
+      cancelAnimationFrame(this.animationFrameId);
+      this.animationFrameId = null;
+    }
+  }
+
+  /** Pauses while the tab is hidden or the canvas has scrolled off-screen. */
+  private syncPlayback(): void {
+    if (this.disposed) return;
+    if (this.renderSuspended) {
+      this.cancelFrame();
+      this.wasPaused = true;
+      return;
+    }
+    if (this.wasPaused) {
+      this.clock.getDelta();
+      this.wasPaused = false;
+    }
+    this.queueFrame();
   }
 
   /**
@@ -773,17 +843,42 @@ export class ThreeCharacterService {
    */
   resetView(): void {
     if (!this.camera) return;
-    // Aimed a little low and pulled back so feet sit around 70% of the frame
-    // and hands stay inside a narrow sidebar, instead of an upper-body shot.
-    this.orbitTarget.set(0, 0.7, 0);
-    this.camera.position.set(0, 0.78, 4.4);
-    this.camera.lookAt(this.orbitTarget);
-    this.syncOrbitFromCamera();
+    this.framingLocked = false;
+    this.applyDefaultFraming();
+  }
+
+  /**
+   * Full-body frame for the current aspect. Vertical FOV is fixed, so a wide
+   * pane can move closer until the body fills the height. A narrow pane stays
+   * pulled back so the hands remain inside the frame.
+   */
+  private applyDefaultFraming(): void {
+    if (!this.camera) return;
+    const aspect = Number.isFinite(this.camera.aspect) && this.camera.aspect > 0
+      ? this.camera.aspect
+      : 0.6;
+    const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
+    // The name plate sits under the canvas, so the body can fill the frame.
+    const radiusForHeight = (1.8 / 0.78) / (2 * tan);
+    // Keep the hands inside a narrow rail without pulling the body into a speck.
+    const radiusForWidth = 0.62 / (tan * Math.max(aspect, 0.28));
+    const radius = THREE.MathUtils.clamp(
+      Math.max(radiusForHeight, radiusForWidth),
+      ORBIT_RADIUS_MIN,
+      ORBIT_RADIUS_MAX,
+    );
+    this.orbitTarget.set(0, 0.9, 0);
+    this.orbitRadius = radius;
+    this.orbitAzimuth = 0;
+    const lift = 0.06;
+    this.orbitPolar = Math.acos(THREE.MathUtils.clamp(lift / radius, -1, 1));
+    this.applyOrbit();
   }
 
   /** Drag-to-orbit. Angles are radians; polar is clamped so the camera stays above the floor. */
   orbitBy(deltaAzimuth: number, deltaPolar: number): void {
     if (!this.camera) return;
+    this.framingLocked = true;
     this.orbitAzimuth += deltaAzimuth;
     this.orbitPolar = THREE.MathUtils.clamp(this.orbitPolar + deltaPolar, ORBIT_POLAR_MIN, ORBIT_POLAR_MAX);
     this.applyOrbit();
@@ -792,6 +887,7 @@ export class ThreeCharacterService {
   /** Scroll / button zoom. Positive delta pulls the camera back. */
   dolly(deltaRadius: number): void {
     if (!this.camera) return;
+    this.framingLocked = true;
     this.orbitRadius = THREE.MathUtils.clamp(this.orbitRadius + deltaRadius, ORBIT_RADIUS_MIN, ORBIT_RADIUS_MAX);
     this.applyOrbit();
   }
@@ -879,18 +975,21 @@ export class ThreeCharacterService {
   }
 
   onWindowResize(width: number, height: number): void {
+    if (!this.camera || !this.renderer || width <= 0 || height <= 0) return;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(width, height);
+    this.renderer.setSize(width, height, false);
+    if (!this.framingLocked) this.applyDefaultFraming();
   }
 
   dispose(): void {
-    if (this.animationFrameId !== null) {
-      cancelAnimationFrame(this.animationFrameId);
-    }
+    this.disposed = true;
+    this.cancelFrame();
+    this.unbindVisibility();
     this.frameCallbacks = [];
-    this.renderer.dispose();
-    this.scene.clear();
+    this.renderer?.dispose();
+    this.scene?.clear();
+    this.animationFrameId = null;
     console.log('[Three.js] Service disposed');
   }
 
