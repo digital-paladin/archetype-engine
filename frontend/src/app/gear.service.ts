@@ -2,6 +2,11 @@ import { Injectable, signal } from '@angular/core';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
+  collectBodyMaterials,
+  loadoutNeedsBodyTint,
+  PLATE_BODY_TINT,
+} from './gear-body-tint';
+import {
   GEAR_ASSET_BASE,
   GEAR_MANIFEST_URL,
   GEAR_SLOTS,
@@ -16,7 +21,7 @@ import {
   DEFAULT_GEAR_LOADOUT,
   GearLoadoutEntry,
   gearUserIdFromToken,
-  readGearLoadout,
+  readGearLoadoutRecord,
   writeGearLoadout,
 } from './gear-loadout';
 
@@ -28,11 +33,20 @@ export interface GearGltfLoader {
   loadAsync(url: string): Promise<GearGltfSource>;
 }
 
+interface BodyTintOriginal {
+  material: THREE.MeshStandardMaterial;
+  color: THREE.Color;
+}
+
 /**
- * Loads manifest.json, caches each equipped GLTF, and parents the piece to
- * its bone with no extra offset. The glTF root scale (100) is left alone so
- * it keeps cancelling the armature's 0.01. Unequip and destroy both release
- * the geometry and materials of the objects they drop.
+ * Loads manifest.json and attaches each equipped piece.
+ * Rigid pieces are parented with bone.add(gltf.scene) and no offset. The
+ * glTF root scale (100) is left alone so it keeps cancelling the armature's
+ * 0.01. Skinned pieces are moved next to Beta_Surface and rebound to that
+ * skeleton; the gear file's own bones are not added to the scene.
+ * GLBs are fetched when a slot is equipped. They are not part of the JS bundle.
+ * Unequip and destroy both release the geometry and materials of the objects
+ * they drop.
  */
 @Injectable({ providedIn: 'root' })
 export class GearService {
@@ -46,6 +60,7 @@ export class GearService {
   private chain: Promise<void> = Promise.resolve();
   private readonly cache = new Map<string, THREE.Object3D>();
   private readonly attached = new Map<GearSlot, THREE.Object3D>();
+  private readonly bodyTintOriginal = new Map<string, BodyTintOriginal>();
 
   /** Test seam. Angular constructs the service with the real GLTFLoader. */
   useLoader(loader: GearGltfLoader): void {
@@ -94,11 +109,16 @@ export class GearService {
     const node = this.attached.get(slot);
     if (!node) return;
     this.attached.delete(slot);
+    const meshes = node.userData['meshes'] as THREE.Object3D[] | undefined;
+    if (meshes) {
+      for (const mesh of meshes) disposeObjectResources(mesh);
+    }
     disposeObjectResources(node);
   }
 
   destroy(): void {
     this.destroyed = true;
+    this.restoreBodyTint();
     for (const slot of [...this.attached.keys()]) this.unequip(slot);
     for (const scene of this.cache.values()) disposeObjectResources(scene);
     this.cache.clear();
@@ -136,6 +156,7 @@ export class GearService {
         this.persist(remaining);
       }
     }
+    this.syncBodyTint();
   }
 
   private async attachPiece(slot: GearSlot, tier: GearTier): Promise<boolean> {
@@ -152,19 +173,92 @@ export class GearService {
     instance.name = gearNodeName(tier, slot);
     instance.userData['tier'] = tier;
     instance.userData['slot'] = slot;
+    instance.userData['binding'] = piece.binding;
     instance.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh) (obj as THREE.Mesh).castShadow = true;
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh) mesh.castShadow = true;
     });
 
-    const bone = this.root.getObjectByName(piece.bone);
+    const node = piece.binding === 'skinned'
+      ? this.attachSkinned(instance, piece)
+      : this.attachRigid(instance, piece);
+    if (!node) return false;
+    this.attached.set(slot, node);
+    return true;
+  }
+
+  /** bone.add(scene). The exported scale of 100 stays on the glTF root. */
+  private attachRigid(instance: THREE.Object3D, piece: GearPiece): THREE.Object3D | null {
+    const bone = this.root?.getObjectByName(piece.bone);
     if (!bone) {
       disposeObjectResources(instance);
       console.warn('[Gear] Bone not found:', piece.bone);
-      return false;
+      return null;
     }
     bone.add(instance);
-    this.attached.set(slot, instance);
-    return true;
+    return instance;
+  }
+
+  /**
+   * Move each SkinnedMesh next to Beta_Surface and bind it to the avatar
+   * skeleton. The gear armature stays out of the scene so every bone name
+   * exists once. The 1.8 m auto-scale already applies: the mesh shares
+   * the body's parent. An empty handle carries the slot name for unequip.
+   */
+  private attachSkinned(instance: THREE.Object3D, piece: GearPiece): THREE.Object3D | null {
+    const body = this.findBodyMesh();
+    const meshes: THREE.SkinnedMesh[] = [];
+    instance.traverse((obj) => {
+      if ((obj as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(obj as THREE.SkinnedMesh);
+    });
+    if (!body?.parent || !body.skeleton || meshes.length === 0) {
+      disposeObjectResources(instance);
+      console.warn('[Gear] No body skeleton for skinned piece:', piece.slot);
+      return null;
+    }
+    for (const mesh of meshes) mesh.removeFromParent();
+    const parent = body.parent;
+    meshes.forEach((mesh, index) => {
+      mesh.name = `${instance.name}#${index + 1}`;
+      mesh.castShadow = true;
+      mesh.frustumCulled = false;
+      mesh.userData['slot'] = piece.slot;
+      parent.add(mesh);
+      mesh.bind(body.skeleton, body.bindMatrix);
+    });
+    const handle = new THREE.Group();
+    handle.name = instance.name;
+    handle.userData['tier'] = instance.userData['tier'];
+    handle.userData['slot'] = piece.slot;
+    handle.userData['binding'] = 'skinned';
+    handle.userData['meshes'] = meshes;
+    parent.add(handle);
+    return handle;
+  }
+
+  private findBodyMesh(): THREE.SkinnedMesh | null {
+    const named = this.root?.getObjectByName('Beta_Surface');
+    if (named && (named as THREE.SkinnedMesh).isSkinnedMesh) return named as THREE.SkinnedMesh;
+    return null;
+  }
+
+  private syncBodyTint(): void {
+    if (!this.root) return;
+    const on = loadoutNeedsBodyTint(this.equipped());
+    for (const material of collectBodyMaterials(this.root)) {
+      let saved = this.bodyTintOriginal.get(material.uuid);
+      if (!saved) {
+        saved = { material, color: material.color.clone() };
+        this.bodyTintOriginal.set(material.uuid, saved);
+      }
+      material.color.copy(on ? PLATE_BODY_TINT : saved.color);
+    }
+  }
+
+  private restoreBodyTint(): void {
+    for (const saved of this.bodyTintOriginal.values()) {
+      saved.material.color.copy(saved.color);
+    }
   }
 
   private async loadScene(piece: GearPiece): Promise<THREE.Object3D> {
@@ -177,7 +271,15 @@ export class GearService {
   }
 
   private readStored(): GearLoadoutEntry[] {
-    return readGearLoadout(localStorage, this.userId());
+    const userId = this.userId();
+    let record;
+    try {
+      record = readGearLoadoutRecord(localStorage, userId);
+    } catch {
+      return DEFAULT_GEAR_LOADOUT.map((entry) => ({ ...entry }));
+    }
+    if (record.legacy) this.persist(record.entries);
+    return record.entries;
   }
 
   private persist(entries: readonly GearLoadoutEntry[]): void {

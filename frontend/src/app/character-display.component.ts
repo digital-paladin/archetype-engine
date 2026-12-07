@@ -3,7 +3,8 @@ import { CommonModule } from '@angular/common';
 import { Subscription } from 'rxjs';
 import { ThreeCharacterService, ActivityAnimation } from './three-character.service';
 import { GearService } from './gear.service';
-import { GEAR_SLOT_LABEL, GEAR_SLOTS, GearSlot } from './gear-manifest';
+import { applySwordGripPose } from './gear-grip';
+import { GEAR_SLOT_GROUPS, GEAR_SLOT_LABEL, GEAR_SLOTS, GearSlot } from './gear-manifest';
 import { ActionTrackerService, ActiveAction } from './action-tracker.service';
 import { ActionTrackerComponent } from './action-tracker.component';
 import { BodyStatusService } from './body-status.service';
@@ -74,13 +75,16 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
             [attr.aria-expanded]="gearOpen()" (click)="toggleGearPanel()" title="Show or hide armor">Gear</button>
         </div>
         <div class="gear-slots" *ngIf="gearOpen()" data-testid="gear-slots">
-          <label class="gear-slot" *ngFor="let slot of gearSlots">
-            <input type="checkbox"
-              [attr.data-testid]="'gear-slot-' + slot"
-              [checked]="isGearOn(slot)"
-              (change)="onGearSlot(slot, $event)">
-            {{ gearLabel(slot) }}
-          </label>
+          <div class="gear-group" *ngFor="let group of gearGroups" [attr.data-testid]="'gear-group-' + group.id">
+            <span class="gear-group-label">{{ group.label }}</span>
+            <label class="gear-slot" *ngFor="let slot of group.slots">
+              <input type="checkbox"
+                [attr.data-testid]="'gear-slot-' + slot"
+                [checked]="isGearOn(slot)"
+                (change)="onGearSlot(slot, $event)">
+              {{ gearLabel(slot) }}
+            </label>
+          </div>
         </div>
         <div class="xp-bar-container">
           <div class="xp-bar">
@@ -381,9 +385,27 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
     .gear-slots {
       flex: 1 1 100%;
       display: flex;
+      flex-direction: column;
+      gap: 4px;
+      width: 100%;
+      max-height: 132px;
+      overflow-y: auto;
+    }
+
+    .gear-group {
+      display: flex;
       flex-wrap: wrap;
-      justify-content: center;
+      align-items: center;
       gap: 2px 8px;
+    }
+
+    .gear-group-label {
+      flex: 1 1 100%;
+      font-size: 8px;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      color: var(--eso-gold, #c9a84c);
+      font-family: 'Cinzel', serif;
     }
 
     .gear-slot {
@@ -434,7 +456,9 @@ export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestr
   @ViewChild(BodyStatusModalComponent) bodyStatusModal?: BodyStatusModalComponent;
 
   readonly gearSlots = GEAR_SLOTS;
+  readonly gearGroups = GEAR_SLOT_GROUPS;
   gearOpen = signal(false);
+  private removePoseAdjuster: (() => void) | null = null;
   private destroyed = false;
 
   floatingTexts: Array<{ text: string; x: number; y: number; size: string; id: number }> = [];
@@ -484,6 +508,15 @@ export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestr
     this.canvasEl = canvas;
     canvas.addEventListener('wheel', this.onCanvasWheel, { passive: false });
     this.threeService.initScene(canvas);
+    this.removePoseAdjuster = this.threeService.addPoseAdjuster(() => {
+      const avatar = this.threeService.getCharacterRoot();
+      if (!avatar) return;
+      applySwordGripPose(avatar, {
+        swordEquipped: this.gearService.isEquipped('sword'),
+        clipName: this.threeService.getPlayingClipName(),
+        clipTime: this.threeService.getPlayingClipTime(),
+      });
+    });
 
     // ResizeObserver fires immediately on first observe (fixes init-time mismatch)
     // and on every subsequent container resize — no window.resize needed
@@ -543,6 +576,8 @@ export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestr
 
   ngOnDestroy(): void {
     this.destroyed = true;
+    this.removePoseAdjuster?.();
+    this.removePoseAdjuster = null;
     this.gearService.destroy();
     this.canvasEl?.removeEventListener('wheel', this.onCanvasWheel);
     this.resizeObserver?.disconnect();
