@@ -313,6 +313,17 @@ describe('pickBodyPartFromNdc', () => {
 });
 
 describe('onFrame / offFrame', () => {
+  it('runs a pose adjuster after the mixer and lets the caller remove it', () => {
+    const svc = new ThreeCharacterService();
+    const fn = vi.fn();
+    const remove = svc.addPoseAdjuster(fn);
+    svc.applyPoseAdjusters();
+    expect(fn).toHaveBeenCalledTimes(1);
+    remove();
+    svc.applyPoseAdjusters();
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
   it('registers a callback that can later be removed', () => {
     const svc = new ThreeCharacterService();
     let calls = 0;
