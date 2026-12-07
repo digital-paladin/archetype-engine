@@ -446,18 +446,31 @@ export async function awardDailyWearableMetrics(
 
   const steps = stepsAward(input.steps ?? 0, input.stepsSource);
 
-  const alreadyPassive = await getWearableXpAwardStore().passiveXpOnDate(input.userId, input.date);
+  const awardStore = getWearableXpAwardStore();
+  const sleepKey = sleepDedupeKey(input.date);
+  const adherenceKey = readinessAdherenceDedupeKey(input.date);
+  const stepsKey = stepsDedupeKey(input.date);
+  const [alreadyPassive, sleepPaid, adherencePaid, stepsPaid] = await Promise.all([
+    awardStore.passiveXpOnDate(input.userId, input.date),
+    awardStore.findByKey(input.userId, sleepKey),
+    awardStore.findByKey(input.userId, adherenceKey),
+    awardStore.findByKey(input.userId, stepsKey),
+  ]);
+  // Stored rows are already inside alreadyPassive. A replayed proposal must
+  // not spend the remaining 40 again, or a later step sync would be capped
+  // out of XP that still fits.
   const [sleepClamped, adherenceClamped, stepsClamped] = clampPassiveAwards(
     [
-      { metric: 'sleep', xp: sleep.xp },
-      { metric: 'readiness-adherence', xp: adherence.xp },
-      { metric: 'steps', xp: steps.xp },
+      { metric: 'sleep', xp: sleepPaid ? 0 : sleep.xp },
+      { metric: 'readiness-adherence', xp: adherencePaid ? 0 : adherence.xp },
+      { metric: 'steps', xp: stepsPaid ? 0 : steps.xp },
     ],
     alreadyPassive,
   );
   const room = { value: Math.max(0, WEARABLE_XP_RULES.passiveDailyCap - alreadyPassive) };
 
-  const capped = (original: MetricAward, xp: number): MetricAward => {
+  const capped = (original: MetricAward, xp: number, alreadyPaid: boolean): MetricAward => {
+    if (alreadyPaid) return original;
     if (original.xp > 0 && xp <= 0) {
       return { ...original, xp: 0, activityType: null, reason: 'passive_cap' };
     }
@@ -468,27 +481,27 @@ export async function awardDailyWearableMetrics(
     userId: input.userId,
     date: input.date,
     metric: 'sleep',
-    dedupeKey: sleepDedupeKey(input.date),
+    dedupeKey: sleepKey,
     source: choice.source ?? 'none',
-    award: capped(sleep, sleepClamped.xp),
+    award: capped(sleep, sleepClamped.xp, sleepPaid != null),
     passiveRoom: room,
   });
   await grant(result, {
     userId: input.userId,
     date: input.date,
     metric: 'readiness-adherence',
-    dedupeKey: readinessAdherenceDedupeKey(input.date),
+    dedupeKey: adherenceKey,
     source: 'oura',
-    award: capped(adherence, adherenceClamped.xp),
+    award: capped(adherence, adherenceClamped.xp, adherencePaid != null),
     passiveRoom: room,
   });
   await grant(result, {
     userId: input.userId,
     date: input.date,
     metric: 'steps',
-    dedupeKey: stepsDedupeKey(input.date),
+    dedupeKey: stepsKey,
     source: (input.stepsSource ?? 'none').trim().toLowerCase() || 'none',
-    award: capped(steps, stepsClamped.xp),
+    award: capped(steps, stepsClamped.xp, stepsPaid != null),
     passiveRoom: room,
   });
 

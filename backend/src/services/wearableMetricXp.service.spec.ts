@@ -321,6 +321,78 @@ describe('awardDailyWearableMetrics', () => {
     expect(second.awards.find(line => line.metric === 'hume-trend')).toMatchObject({ xp: 0, replay: true });
   });
 
+  it('does not pay Oura sleep or readiness again when Google Health syncs the same day', async () => {
+    mockOura.isConfigured.mockReturnValue(true);
+    mockOura.hasTokens.mockResolvedValue(true);
+    mockOura.getSleepData.mockResolvedValue({
+      hours: 7.5,
+      score: 80,
+      vitality: 8,
+      efficiency: 90,
+      deep_min: 0,
+      rem_min: 0,
+      light_min: 0,
+      awake_min: 0,
+    });
+    mockOura.getReadiness.mockResolvedValue({ score: 69, date: '2026-11-14' });
+    mockGetActivityLog.mockResolvedValue([{ activity_type: 'workout-mobility' }]);
+
+    const ouraNight = await awardDailyWearableMetrics({
+      userId: 'player-1',
+      date: '2026-11-14',
+      now: NOW,
+      fetchDevices: true,
+      steps: null,
+      stepsSource: null,
+    });
+    expect(ouraNight.awards.find(line => line.metric === 'sleep')).toMatchObject({
+      xp: 15,
+      source: 'oura',
+      replay: false,
+      dedupeKey: 'wearable:sleep:2026-11-14',
+    });
+    expect(ouraNight.awards.find(line => line.metric === 'readiness-adherence')).toMatchObject({
+      xp: 10,
+      replay: false,
+      dedupeKey: 'wearable:readiness-adherence:2026-11-14',
+    });
+    expect(ouraNight.skipped.find(line => line.metric === 'steps')?.reason).toBe('steps_source');
+    expect(ouraNight.totalXp).toBe(25);
+    expect(ouraNight.passiveXp).toBe(25);
+
+    const googleSync = await awardDailyWearableMetrics({
+      userId: 'player-1',
+      date: '2026-11-14',
+      now: NOW,
+      steps: 10000,
+      stepsSource: 'google-health',
+      fetchDevices: true,
+    });
+    expect(googleSync.awards.find(line => line.metric === 'sleep')).toMatchObject({
+      xp: 0,
+      replay: true,
+      dedupeKey: 'wearable:sleep:2026-11-14',
+    });
+    expect(googleSync.awards.find(line => line.metric === 'readiness-adherence')).toMatchObject({
+      xp: 0,
+      replay: true,
+      dedupeKey: 'wearable:readiness-adherence:2026-11-14',
+    });
+    expect(googleSync.awards.find(line => line.metric === 'steps')).toMatchObject({
+      xp: 10,
+      replay: false,
+      source: 'google-health',
+    });
+    expect(googleSync.totalXp).toBe(10);
+    expect(await awards.passiveXpOnDate('player-1', '2026-11-14')).toBe(35);
+    expect(mockPersist).toHaveBeenCalledTimes(3);
+    expect(mockPersist.mock.calls.map(call => call[1])).toEqual([
+      [{ className: 'Warrior', xp: 15 }],
+      [{ className: 'Warrior', xp: 10 }],
+      [{ className: 'Warrior', xp: 10 }],
+    ]);
+  });
+
   it('loads Oura first and does not call Google when Oura has the night', async () => {
     mockOura.isConfigured.mockReturnValue(true);
     mockOura.hasTokens.mockResolvedValue(true);

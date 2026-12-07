@@ -33,6 +33,11 @@ jest.mock('../services/data/dataService', () => ({
   }),
 }));
 
+const mockAwardAfter = jest.fn();
+jest.mock('../services/nightlyWearableSync', () => ({
+  awardAfterOuraSync: (...args: unknown[]) => mockAwardAfter(...args),
+}));
+
 import express from 'express';
 import request from 'supertest';
 import { OuraError } from '../services/ouraErrors';
@@ -65,6 +70,7 @@ describe('oura routes', () => {
     mockGetJournal.mockResolvedValue(null);
     mockOura.exchangeCode.mockResolvedValue(undefined);
     mockOura.writeJournalSleepIfEmpty.mockResolvedValue(false);
+    mockAwardAfter.mockResolvedValue(null);
   });
 
   afterAll(() => {
@@ -145,9 +151,41 @@ describe('oura routes', () => {
     });
     expect(res.status).toBe(200);
     expect(mockOura.syncDay).toHaveBeenCalledWith('user-1', '2026-11-06');
+    expect(mockAwardAfter).toHaveBeenCalledWith('user-1', expect.objectContaining({
+      status: 'no_data',
+      date: '2026-11-06',
+    }));
     expect(res.body.xpAwarded).toBe(0);
+    expect(res.body.metricXp).toBeNull();
     expect(JSON.stringify(res.body)).not.toContain('should-not-stick');
     expect(JSON.stringify(res.body)).not.toContain('victim');
+  });
+
+  it('returns the wearable XP a stored sync actually paid', async () => {
+    mockOura.syncDay.mockResolvedValue({
+      date: '2026-11-06',
+      status: 'ok',
+      detail: 'Sleep, readiness, and activity summaries stored.',
+      journalUpdated: true,
+      xpAwarded: 0,
+      sleep: { missing: false, score: null, hours: null },
+      readiness: { missing: false, score: null },
+      activity: { missing: true, steps: null },
+    });
+    const metricXp = {
+      date: '2026-11-06',
+      awards: [{ metric: 'sleep', xp: 15, replay: false }],
+      skipped: [{ metric: 'steps', reason: 'steps_source' }],
+      passiveXp: 15,
+      totalXp: 15,
+      readinessEffect: null,
+    };
+    mockAwardAfter.mockResolvedValue(metricXp);
+    const res = await request(app()).post('/api/oura/sync').send({ date: '2026-11-06' });
+    expect(res.status).toBe(200);
+    expect(res.body.xpAwarded).toBe(15);
+    expect(res.body.metricXp).toEqual(metricXp);
+    expect(res.body.detail).toBe('Sleep, readiness, and activity summaries stored.');
   });
 
   it('rejects an impossible sync date before calling Oura', async () => {
@@ -166,6 +204,7 @@ describe('oura routes', () => {
     expect(revoked.status).toBe(401);
     expect(revoked.body.requiresAuth).toBe(true);
     expect(revoked.body.error).not.toContain('access_token');
+    expect(mockAwardAfter).not.toHaveBeenCalled();
 
     mockGetJournal.mockResolvedValue(null);
     mockOura.getSleepData.mockRejectedValue(new Error('token=super-secret-value'));
@@ -182,6 +221,7 @@ describe('oura routes', () => {
     expect(res.body.source).toBe('cache');
     expect(res.body.xpAwarded).toBe(0);
     expect(mockOura.getSleepData).not.toHaveBeenCalled();
+    expect(mockAwardAfter).not.toHaveBeenCalled();
   });
 
   it('returns readiness as information and does not write the journal', async () => {
@@ -197,6 +237,7 @@ describe('oura routes', () => {
     expect(res.body.note).toMatch(/does not award XP/);
     expect(res.body.readiness.hrvBalanceContributor).toBe(68);
     expect(mockGetJournal).not.toHaveBeenCalled();
+    expect(mockAwardAfter).not.toHaveBeenCalled();
   });
 
   it('disconnects only the authenticated user and omits tokens from status', async () => {
