@@ -28,6 +28,7 @@ import fastingRouter from './routes/fasting.routes';
 import statusEffectsRouter from './routes/statusEffects.routes';
 import bodyStatusRouter from './routes/bodyStatus.routes';
 import bodyCompositionRouter from './routes/bodyComposition.routes';
+import clinicalObservationRouter from './routes/clinicalObservation.routes';
 import vaultRouter from './routes/vault.routes';
 import courageRouter from './routes/courage.routes';
 import consolidationRouter from './routes/consolidation.routes';
@@ -84,8 +85,10 @@ const io = new SocketIOServer(httpServer, {
 // Stripe webhook MUST receive raw body (before express.json)
 app.use('/api/stripe/webhook', express.raw({ type: 'application/json' }), stripeWebhookRouter);
 
-// Other middleware
-app.use(express.json());
+// Other middleware.
+// 1mb so a 500-row clinical observation import fits. The default 100kb
+// parser rejects a full portal batch.
+app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 
 // Health check endpoint (no auth required)
@@ -128,6 +131,7 @@ app.use('/api/fasting', fastingRouter);
 app.use('/api/status-effects', statusEffectsRouter);
 app.use('/api/body-status', bodyStatusRouter);
 app.use('/api/body-composition', bodyCompositionRouter);
+app.use('/api/clinical-observations', clinicalObservationRouter);
 app.use('/api/vault', vaultRouter);
 app.use('/api/courage', courageRouter);
 app.use('/api/consolidation', consolidationRouter);
