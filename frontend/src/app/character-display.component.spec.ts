@@ -41,13 +41,21 @@ function makeComponent() {
     getActiveStatuses: () => activeStatuses,
   };
 
+  const gearServiceMock = {
+    isEquipped: vi.fn().mockReturnValue(true),
+    setSlot: vi.fn().mockResolvedValue(true),
+    mount: vi.fn().mockResolvedValue(undefined),
+    destroy: vi.fn(),
+  };
+
   const component = new CharacterDisplayComponent(
     threeServiceMock as any,
     actionTrackerMock as any,
     bodyStatusServiceMock as any,
+    gearServiceMock as any,
   );
 
-  return { component, threeServiceMock, statuses$, setActive: (s: BodyStatus[]) => { activeStatuses = s; } };
+  return { component, threeServiceMock, gearServiceMock, statuses$, setActive: (s: BodyStatus[]) => { activeStatuses = s; } };
 }
 
 describe('CharacterDisplayComponent — body-status marker overlay', () => {
@@ -205,7 +213,7 @@ describe('CharacterDisplayComponent — body-status marker overlay', () => {
   });
 
   it('ngOnDestroy unregisters the frame callback and unsubscribes', () => {
-    const { component, threeServiceMock } = makeComponent();
+    const { component, threeServiceMock, gearServiceMock } = makeComponent();
     (component as any).threeService.dispose = vi.fn();
     (component as any).boundRecomputeMarkers = () => {};
     component.ngOnInit();
@@ -216,6 +224,15 @@ describe('CharacterDisplayComponent — body-status marker overlay', () => {
     component.ngOnDestroy();
 
     expect(threeServiceMock.offFrame).toHaveBeenCalled();
+    expect(gearServiceMock.destroy).toHaveBeenCalled();
     expect(unsubSpy).toHaveBeenCalled();
+  });
+
+  it('the gear toggle asks the gear service to equip or unequip that slot', () => {
+    const { component, gearServiceMock } = makeComponent();
+    component.characterLevel = 12;
+    component.onGearSlot('pauldron_L', { target: { checked: false } } as unknown as Event);
+    expect(gearServiceMock.setSlot).toHaveBeenCalledWith('pauldron_L', false, 12);
+    expect(component.isGearOn('helm')).toBe(true);
   });
 });
