@@ -38,10 +38,15 @@ Rows are upserted on `(user_id, summary_date)`. Disconnect deletes that user's O
 
 ## App registration (still required)
 
-1. Create an API application at [cloud.ouraring.com/oauth/applications](https://cloud.ouraring.com/oauth/applications).
-2. Set the redirect URI to the exact callback the backend will use:
-   - Local: `http://localhost:3000/api/oura/callback`
-   - Deployed: `https://YOUR-BACKEND-HOST/api/oura/callback`
+1. Create an API application at [developer.ouraring.com/applications](https://developer.ouraring.com/applications). That portal replaced [cloud.ouraring.com/oauth/applications](https://cloud.ouraring.com/oauth/applications) for new apps.
+2. Fill in the fields the application form requires:
+   - **Privacy policy URL** (this deployment): `https://digital-paladin-gamification-system-production.up.railway.app/privacy`
+   - **Terms of service URL** (this deployment): `https://digital-paladin-gamification-system-production.up.railway.app/terms`
+   - **Redirect URI**, the exact callback the backend will use:
+     - Local: `http://localhost:3000/api/oura/callback`
+     - Deployed: `https://YOUR-BACKEND-HOST/api/oura/callback`
+
+   The privacy and terms URLs are public HTML pages on the Railway Express backend (`GET /privacy` and `GET /terms`). The Angular app is a separate host. Its router sends unknown paths to the dashboard, and `vercel.json` only rewrites that frontend host, so those two paths have to be served by Express. A different deployment needs the same paths on its own host.
 3. Put the client id and secret only in the backend environment (`backend/.env` locally, the host's secret store when deployed). Do not put them in the frontend, a commit, or chat.
 4. Set `INTEGRATIONS_ENCRYPTION_KEY` to a long random string. Oura token encryption uses it. If it is unset, the app falls back to `SUPABASE_SERVICE_ROLE_KEY` the same way Todoist does. If both are unset, connect is refused.
 5. Set `OURA_REDIRECT_URI` to the same URI registered in step 2. In production the app stays unconfigured until this is set, so it does not silently use the localhost default.

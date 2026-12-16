@@ -37,6 +37,7 @@ import inventoryRouter from './routes/inventory.routes';
 import treasuryRouter from './routes/treasury.routes';
 import todoistRouter from './routes/todoist.routes';
 import abstinenceRouter from './routes/abstinence.routes';
+import legalRouter from './routes/legal.routes';
 import { authMiddleware } from './middleware/auth.middleware';
 import systemRouter from './routes/system.routes';
 import { setSystemSocketIO, expireDueQuests } from './services/systemQuest.service';
@@ -99,6 +100,10 @@ app.get('/health', (req, res) => {
     service: 'Archetype Engine Backend'
   });
 });
+
+// Public legal pages. This Railway service is the Express API, not the Angular
+// app, so a direct browser load of /privacy or /terms is answered here.
+app.use(legalRouter);
 
 // Auth routes (no auth required for login)
 app.use('/api/auth', authRouter);
