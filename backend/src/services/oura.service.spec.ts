@@ -36,7 +36,7 @@ jest.mock('./sleepDebt.service', () => ({
 }));
 
 import { OuraError } from './ouraErrors';
-import { OuraService, OURA_SCOPE } from './oura.service';
+import { OuraService, OURA_SCOPE, parseOuraGrantedScope } from './oura.service';
 import { sealOuraSecret } from './ouraTokenCrypto';
 
 const DAY = '2026-11-06';
@@ -257,10 +257,127 @@ describe('OuraService', () => {
       scope: 'personal email',
       debug: SECRET,
     }));
-    await expect(new OuraService().exchangeCode('auth-code', 'user-1')).rejects.toThrow(/daily scope/);
+    let caught: OuraError | null = null;
+    try {
+      await new OuraService().exchangeCode('auth-code', 'user-1');
+    } catch (err) {
+      caught = err as OuraError;
+    }
+    expect(caught).toBeInstanceOf(OuraError);
+    expect(caught?.safeMessage).toBe(
+      'Oura did not grant the daily scope (granted: personal email). Connect again and allow daily summaries.',
+    );
     expect(mockSaveTokens).not.toHaveBeenCalled();
-    expect(logs.join('\n')).not.toContain(SECRET);
-    expect(logs.join('\n')).not.toContain(ACCESS);
+    const blob = logs.join('\n');
+    expect(blob).toContain('[OURA] granted scope: personal email');
+    expect(blob).not.toContain(SECRET);
+    expect(blob).not.toContain(ACCESS);
+    expect(blob).not.toContain(REFRESH);
+  });
+
+  it.each([
+    ['a space-separated scope', 'email daily', 'email daily'],
+    ['a comma-separated scope', 'email,daily', 'email daily'],
+    ['a plus-separated scope', 'email+daily', 'email daily'],
+    ['a scope separated by %20', 'email%20daily', 'email daily'],
+    ['a %20 separator in either case', 'email%20extapi:daily', 'email extapi:daily'],
+    ['a prefixed scope', 'extapi:daily', 'extapi:daily'],
+    ['a prefixed space-separated scope', 'extapi:email extapi:daily', 'extapi:email extapi:daily'],
+    ['a token ending in :daily', 'partner:daily', 'partner:daily'],
+    ['an array of scope names', ['email', 'daily'], 'email daily'],
+    ['an array of prefixed scope names', ['extapi:email', 'extapi:daily'], 'extapi:email extapi:daily'],
+    ['separators inside one array element', ['email,extapi:daily+spo2'], 'email extapi:daily spo2'],
+    ['mixed separators', 'email, extapi:daily+spo2%20heartrate', 'email extapi:daily spo2 heartrate'],
+    ['surrounding whitespace', '  extapi:daily  ', 'extapi:daily'],
+  ] as Array<[string, unknown, string]>)(
+    'accepts %s and stores the scope names',
+    async (_label, scope, stored) => {
+      fetchMock.mockResolvedValue(jsonResponse({
+        access_token: ACCESS,
+        refresh_token: REFRESH,
+        expires_in: 3600,
+        scope,
+        debug: SECRET,
+      }));
+      await new OuraService().exchangeCode('auth-code', 'user-1');
+      expect(mockSaveTokens).toHaveBeenCalledTimes(1);
+      expect(mockSaveTokens.mock.calls[0][2].scope).toBe(stored);
+      const blob = logs.join('\n');
+      expect(blob).not.toContain(ACCESS);
+      expect(blob).not.toContain(REFRESH);
+      expect(blob).not.toContain(SECRET);
+    },
+  );
+
+  it.each([
+    ['comma-separated other scopes', 'personal,email', 'personal email'],
+    ['plus-separated other scopes', 'personal+email', 'personal email'],
+    ['%20-separated other scopes', 'personal%20email', 'personal email'],
+    ['prefixed scopes without daily', 'extapi:email extapi:personal', 'extapi:email extapi:personal'],
+    ['an array without daily', ['personal', 'email'], 'personal email'],
+    ['a near-miss name', 'dailyish', 'dailyish'],
+    ['a prefixed near-miss', 'extapi:dailyish', 'extapi:dailyish'],
+    ['a name that merely contains daily', 'daily:extra', 'daily:extra'],
+    ['an empty list', [], 'none'],
+    ['a non-string scope', 42, 'none'],
+  ] as Array<[string, unknown, string]>)(
+    'refuses %s, names it, and does not save tokens',
+    async (_label, scope, listed) => {
+      fetchMock.mockResolvedValue(jsonResponse({
+        access_token: ACCESS,
+        refresh_token: REFRESH,
+        expires_in: 3600,
+        scope,
+        debug: SECRET,
+      }));
+      await expect(new OuraService().exchangeCode('auth-code', 'user-1')).rejects.toThrow(
+        `granted: ${listed}`,
+      );
+      expect(mockSaveTokens).not.toHaveBeenCalled();
+      const blob = logs.join('\n');
+      expect(blob).toContain(`[OURA] granted scope: ${listed}`);
+      expect(blob).not.toContain(ACCESS);
+      expect(blob).not.toContain(REFRESH);
+      expect(blob).not.toContain(SECRET);
+    },
+  );
+
+  it('accepts a token response that omits scope', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({
+      access_token: ACCESS,
+      refresh_token: REFRESH,
+      expires_in: 3600,
+    }));
+    await new OuraService().exchangeCode('auth-code', 'user-1');
+    expect(mockSaveTokens.mock.calls[0][2].scope).toBe(OURA_SCOPE);
+    expect(logs.join('\n')).not.toContain('granted scope');
+  });
+
+  it('logs scope names when the scope string also contains token-shaped values', async () => {
+    const access = 'extapiemailtoken';
+    const refresh = 'refreshsecrettoken';
+    process.env.OURA_CLIENT_SECRET = 'clientsecrettoken';
+    fetchMock.mockResolvedValue(jsonResponse({
+      access_token: access,
+      refresh_token: refresh,
+      expires_in: 3600,
+      scope: `personal,${access},${refresh},clientsecrettoken,email`,
+    }));
+    let caught: OuraError | null = null;
+    try {
+      await new OuraService().exchangeCode('auth-code', 'user-1');
+    } catch (err) {
+      caught = err as OuraError;
+    }
+    expect(caught?.safeMessage).toBe(
+      'Oura did not grant the daily scope (granted: personal email). Connect again and allow daily summaries.',
+    );
+    const blob = logs.join('\n');
+    expect(blob).toContain('[OURA] granted scope: personal email');
+    expect(blob).not.toContain(access);
+    expect(blob).not.toContain(refresh);
+    expect(blob).not.toContain('clientsecrettoken');
+    expect(mockSaveTokens).not.toHaveBeenCalled();
   });
 
   it('refreshes an expired token, rotates the refresh token, and re-seals both', async () => {
@@ -591,6 +708,48 @@ describe('OuraService', () => {
       code: 'bad_request',
     });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('parseOuraGrantedScope', () => {
+  it.each([
+    ['a space-separated string', 'email daily', ['email', 'daily']],
+    ['a comma-separated string', 'email,daily', ['email', 'daily']],
+    ['a plus-separated string', 'email+daily', ['email', 'daily']],
+    ['a %20-separated string', 'email%20daily', ['email', 'daily']],
+    ['a prefixed token', 'extapi:daily', ['extapi:daily']],
+    ['a prefixed list', 'extapi:email extapi:daily', ['extapi:email', 'extapi:daily']],
+    ['an array of strings', ['extapi:email', 'extapi:daily'], ['extapi:email', 'extapi:daily']],
+    ['array values that still need splitting', ['email,extapi:daily+spo2%20tag'], ['email', 'extapi:daily', 'spo2', 'tag']],
+    ['mixed separators', 'email, extapi:daily+spo2%20heartrate', ['email', 'extapi:daily', 'spo2', 'heartrate']],
+  ] as Array<[string, unknown, string[]]>)('reads %s', (_label, scope, names) => {
+    const parsed = parseOuraGrantedScope(scope);
+    expect(parsed.provided).toBe(true);
+    expect(parsed.grantsDaily).toBe(true);
+    expect(parsed.names).toEqual(names);
+  });
+
+  it.each([
+    ['other scopes', 'personal email'],
+    ['comma-separated other scopes', 'personal,email'],
+    ['plus-separated other scopes', 'personal+email'],
+    ['%20-separated other scopes', 'personal%20email'],
+    ['prefixed scopes without daily', 'extapi:personal extapi:email'],
+    ['an array without daily', ['personal', 'email']],
+    ['a near-miss', 'dailyish'],
+    ['a suffixed near-miss', 'extapi:dailyish'],
+  ] as Array<[string, unknown]>)('does not treat %s as daily', (_label, scope) => {
+    const parsed = parseOuraGrantedScope(scope);
+    expect(parsed.grantsDaily).toBe(false);
+    expect(parsed.names.some((name) => name === 'daily' || name.endsWith(':daily'))).toBe(false);
+  });
+
+  it('treats an omitted scope as the requested grant and drops values that are not scope names', () => {
+    expect(parseOuraGrantedScope(undefined)).toEqual({ provided: false, grantsDaily: true, names: [] });
+    expect(parseOuraGrantedScope(null)).toEqual({ provided: false, grantsDaily: true, names: [] });
+    const messy = parseOuraGrantedScope(['extapi:daily', 'access-SHOULD-NOT-LEAK', 42]);
+    expect(messy.grantsDaily).toBe(true);
+    expect(messy.names).toEqual(['extapi:daily']);
   });
 });
 
