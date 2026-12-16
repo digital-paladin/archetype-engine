@@ -120,6 +120,9 @@ class SystemWindowStub {}
 @Component({ selector: 'app-system-notice', standalone: true, template: '' })
 class SystemNoticeStub {}
 
+@Component({ selector: 'app-training-log-panel', standalone: true, template: '' })
+class TrainingLogStub {}
+
 @Component({ selector: 'app-training-checkin', standalone: true, template: '' })
 class TrainingCheckinStub {}
 
@@ -131,8 +134,8 @@ const PANEL_STUBS = [
   BodyDiagramStub, SleepPanelStub, AcmStub, FoodLogStub, QuestsStub, AnalyticsStub,
   VaultStub, CourageStub, RewardsStub, TreasuryStub, BillingStub, IntegrationsStub,
   QuestLinesStub, InventoryStub, CraftingStub, TodoistStub, ActivitySessionStub,
-  HotbarStub, LootStub, SystemWindowStub, SystemNoticeStub, TrainingCheckinStub,
-  QuickSlotsStub,
+  HotbarStub, LootStub, SystemWindowStub, SystemNoticeStub, TrainingLogStub,
+  TrainingCheckinStub, QuickSlotsStub,
 ];
 
 describe('DashboardComponent Quick Log', () => {
