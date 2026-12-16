@@ -17,6 +17,8 @@ Official reference used for this integration: [Oura API v2](https://cloud.ourari
 
 `daily` is the official scope for daily summaries of sleep, activity, and readiness. The app does not request `email`, `personal`, `heartrate`, `workout`, `tag`, `session`, or `spo2`.
 
+Oura's authentication guide describes the authorize `scope` parameter as space-separated. The same page's examples encode that separator as `+` (`email+personal`) and as `%20` (`email%20personal`). The authorization-code token response table does not list a `scope` property; when the field is absent, the granted scope is the requested one. When a `scope` value is present it is read as a string or an array, split on whitespace, commas, `+`, and `%20`. A token equal to `daily` or ending in `:daily` (such as `extapi:daily`) counts as the daily grant. A list that still omits daily is refused. The callback page and the server log include those scope names and do not include access or refresh tokens.
+
 Access tokens are short-lived (Oura's docs say typically 24 hours). Each refresh stores the new access token and, when Oura returns one, the new refresh token. A refresh that comes back `invalid_grant` or HTTP 400/401 deletes that user's tokens and marks the connection revoked.
 
 ## What gets stored

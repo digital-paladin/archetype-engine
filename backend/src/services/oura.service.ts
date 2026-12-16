@@ -36,6 +36,9 @@ import {
  * Docs: https://cloud.ouraring.com/v2/docs
  *
  * Scope is `daily` only: daily sleep, readiness, and activity summaries.
+ * The authorize URL sends that name. The token JSON may omit `scope` (the
+ * grant is then the one requested) or return a string or array split on
+ * spaces, commas, `+`, or `%20`, often prefixed (`extapi:daily`).
  * Durations and bedtimes are read from /sleep. If Oura refuses that route,
  * the sync stays partial and keeps the daily_sleep score. Heart-rate series,
  * workouts, personal info, email, tags, sessions, and SpO2 are not requested.
@@ -44,6 +47,54 @@ export const OURA_AUTHORIZE_URL = 'https://cloud.ouraring.com/oauth/authorize';
 export const OURA_TOKEN_URL = 'https://api.ouraring.com/oauth/token';
 export const OURA_API_BASE = 'https://api.ouraring.com/v2/usercollection';
 export const OURA_SCOPE = 'daily';
+
+/**
+ * Separators from Oura's auth guide: spaces, form-encoded `+`, `%20`, and commas.
+ * `%20` is matched as text so a JSON scope string is not partially decoded.
+ */
+const SCOPE_SEPARATOR = /(?:%20|[\s,+])+/i;
+/** Scope names only. Long or punctuated values are dropped so tokens are never logged. */
+const SCOPE_NAME = /^[A-Za-z][A-Za-z0-9_]*(?::[A-Za-z][A-Za-z0-9_]*){0,4}$/;
+const MAX_SCOPE_NAME_LENGTH = 48;
+
+export interface OuraGrantedScope {
+  /** False when the token response omitted scope. RFC 6749 treats that as the requested scope. */
+  provided: boolean;
+  grantsDaily: boolean;
+  /** Identifier-shaped names, in order. Other values are omitted. */
+  names: string[];
+}
+
+export function parseOuraGrantedScope(scope: unknown): OuraGrantedScope {
+  if (scope == null || scope === '') {
+    return { provided: false, grantsDaily: true, names: [] };
+  }
+  if (typeof scope !== 'string' && !Array.isArray(scope)) {
+    return { provided: true, grantsDaily: false, names: [] };
+  }
+  const raw: string[] = [];
+  const collect = (value: string) => {
+    for (const part of value.split(SCOPE_SEPARATOR)) {
+      const token = part.trim();
+      if (token) raw.push(token);
+    }
+  };
+  if (typeof scope === 'string') collect(scope);
+  else {
+    for (const item of scope) {
+      if (typeof item === 'string') collect(item);
+    }
+  }
+  const grantsDaily = raw.some((token) => token === OURA_SCOPE || token.endsWith(`:${OURA_SCOPE}`));
+  const names = raw.filter((token) => token.length <= MAX_SCOPE_NAME_LENGTH && SCOPE_NAME.test(token));
+  return { provided: true, grantsDaily, names };
+}
+
+function scopeNamesForDisplay(names: string[], secrets: string[]): string {
+  const hidden = new Set(secrets.filter((secret) => secret.length > 0));
+  const visible = names.filter((name) => !hidden.has(name));
+  return visible.join(' ') || 'none';
+}
 
 const COLLECTION_PATHS = ['daily_sleep', 'sleep', 'daily_readiness', 'daily_activity'] as const;
 type CollectionPath = typeof COLLECTION_PATHS[number];
@@ -144,13 +195,15 @@ export class OuraService implements IWearableService {
     }
     const access = typeof parsed.access_token === 'string' ? parsed.access_token : '';
     const refresh = typeof parsed.refresh_token === 'string' ? parsed.refresh_token : '';
-    const scope = typeof parsed.scope === 'string' ? parsed.scope : undefined;
+    const granted = parseOuraGrantedScope(parsed.scope);
+    const listed = scopeNamesForDisplay(granted.names, [access, refresh, clientSecret]);
     if (!access || !refresh) {
       throw new OuraError('Oura did not return a refresh token. Connect again.', 502, 'upstream');
     }
-    if (scope && !scope.split(/\s+/).includes(OURA_SCOPE)) {
+    if (granted.provided && !granted.grantsDaily) {
+      console.error(`[OURA] granted scope: ${listed}`);
       throw new OuraError(
-        'Oura did not grant the daily scope. Connect again and allow daily summaries.',
+        `Oura did not grant the daily scope (granted: ${listed}). Connect again and allow daily summaries.`,
         403,
         'forbidden',
       );
@@ -159,7 +212,7 @@ export class OuraService implements IWearableService {
       access_token: access,
       refresh_token: refresh,
       expires_at: expiresAtFrom(parsed.expires_in, Date.now()),
-      scope: scope || OURA_SCOPE,
+      scope: listed === 'none' ? OURA_SCOPE : listed,
     });
     console.log(`[OURA] tokens saved for user ${userId.slice(0, 8)}`);
   }
