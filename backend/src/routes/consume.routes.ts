@@ -1,7 +1,25 @@
 import { Router, Request, Response } from 'express';
 import { Server as SocketIOServer } from 'socket.io';
 import { pushLog } from '../services/activityLogStore';
-import { ConsumptionError, correctConsumption, listConsumption, logConsumption } from '../services/consumption.service';
+import {
+  consumeTemplate,
+  createTemplate,
+  deleteTemplate,
+  listTemplates,
+  updateTemplate,
+} from '../services/consumeTemplate.service';
+import {
+  ConsumptionError,
+  correctConsumption,
+  listConsumption,
+  logConsumption,
+  voidConsumption,
+} from '../services/consumption.service';
+import {
+  listRecentConsumables,
+  parseRecentLimit,
+  relogRecentConsumable,
+} from '../services/recentConsumables.service';
 import { emitToUser } from '../realtime/userEmit';
 
 const router = Router();
@@ -10,6 +28,153 @@ let io: SocketIOServer;
 export function setConsumeSocketIO(socketInstance: SocketIOServer) {
   io = socketInstance;
 }
+
+function userIdOf(req: Request): string | null {
+  return (req as Request & { userId?: string }).userId ?? null;
+}
+
+function sendFailure(res: Response, error: unknown, label: string) {
+  if (error instanceof ConsumptionError) {
+    return res.status(error.status).json({ success: false, error: error.code, message: error.message });
+  }
+  console.error(label, error);
+  return res.status(500).json({ success: false, error: 'Failed to persist to database' });
+}
+
+// GET /api/consume/templates
+// Pinned slots first, then use_count, then last_used_at.
+router.get('/templates', async (req: Request, res: Response) => {
+  const userId = userIdOf(req);
+  if (!userId) return res.status(401).json({ success: false, error: 'Missing user' });
+  try {
+    const templates = await listTemplates(userId);
+    return res.json({ success: true, templates });
+  } catch (error) {
+    return sendFailure(res, error, '[CONSUME] Template list failed:');
+  }
+});
+
+// POST /api/consume/templates
+// Body is a payload, or { entryId, date? } to copy an existing consumption row.
+router.post('/templates', async (req: Request, res: Response) => {
+  const userId = userIdOf(req);
+  if (!userId) return res.status(401).json({ success: false, error: 'Missing user' });
+  try {
+    const template = await createTemplate(userId, req.body ?? {});
+    return res.status(201).json({ success: true, template });
+  } catch (error) {
+    return sendFailure(res, error, '[CONSUME] Template create failed:');
+  }
+});
+
+router.patch('/templates/:id', async (req: Request, res: Response) => {
+  const userId = userIdOf(req);
+  if (!userId) return res.status(401).json({ success: false, error: 'Missing user' });
+  try {
+    const template = await updateTemplate(userId, req.params.id, req.body ?? {});
+    return res.json({ success: true, template });
+  } catch (error) {
+    return sendFailure(res, error, '[CONSUME] Template update failed:');
+  }
+});
+
+router.delete('/templates/:id', async (req: Request, res: Response) => {
+  const userId = userIdOf(req);
+  if (!userId) return res.status(401).json({ success: false, error: 'Missing user' });
+  try {
+    await deleteTemplate(userId, req.params.id);
+    return res.json({ success: true, id: req.params.id });
+  } catch (error) {
+    return sendFailure(res, error, '[CONSUME] Template delete failed:');
+  }
+});
+
+// POST /api/consume/templates/:id/consume
+// Body: { idempotencyKey, portionMultiplier?: 0.5 | 1 | 2, consumedAt?, clientDate? }
+// Writes a normal consumption entry. A repeated idempotencyKey does not log twice
+// and does not increment use_count. XP is not awarded.
+router.post('/templates/:id/consume', async (req: Request, res: Response) => {
+  const userId = userIdOf(req);
+  if (!userId) return res.status(401).json({ success: false, error: 'Missing user' });
+  try {
+    const result = await consumeTemplate(userId, req.params.id, req.body ?? {});
+    if (!result.idempotentReplay) {
+      const water = result.hydration.addedOz;
+      const protein = result.protein.addedGrams;
+      const calories = result.portion.calories;
+      const source = water > 0 && protein === 0 && calories === 0 ? 'water' as const : 'consume' as const;
+      const logNotes = source === 'water'
+        ? `+${water} oz`
+        : [protein > 0 && `+${protein}g protein`, calories > 0 && `${calories} kcal`, result.effectsApplied[0]?.dose]
+          .filter(Boolean)
+          .join(' · ') || undefined;
+      const logEntry = pushLog({ activityType: result.entry.itemName, xp: 0, notes: logNotes, source });
+      emitToUser(io, userId, 'activity-logged', logEntry);
+    }
+    return res.json({ success: true, ...result });
+  } catch (error) {
+    return sendFailure(res, error, '[CONSUME] Template consume failed:');
+  }
+});
+
+// GET /api/consume/recent?limit=20
+// Distinct foods, drinks, and supplements from the existing food log, newest first.
+// Read-only. No new table.
+router.get('/recent', async (req: Request, res: Response) => {
+  const userId = userIdOf(req);
+  if (!userId) return res.status(401).json({ success: false, error: 'Missing user' });
+  try {
+    const limit = parseRecentLimit(req.query.limit);
+    const items = await listRecentConsumables(userId, limit);
+    return res.json({ success: true, limit, items });
+  } catch (error) {
+    return sendFailure(res, error, '[CONSUME] Recent list failed:');
+  }
+});
+
+// POST /api/consume/recent/relog
+// Body: { itemName, idempotencyKey, clientDate? }
+// Copies the newest stored row through logConsumption. consumedAt is the server clock.
+// Diet flags and status effects match a normal log. XP is not awarded.
+// Undo is POST /api/consume/:id/void.
+router.post('/recent/relog', async (req: Request, res: Response) => {
+  const userId = userIdOf(req);
+  if (!userId) return res.status(401).json({ success: false, error: 'Missing user' });
+  try {
+    const result = await relogRecentConsumable(userId, req.body ?? {});
+    if (!result.idempotentReplay) {
+      const water = result.hydration.addedOz;
+      const protein = result.protein.addedGrams;
+      const calories = result.calories;
+      const source = water > 0 && protein === 0 && calories === 0 ? 'water' as const : 'consume' as const;
+      const logNotes = source === 'water'
+        ? `+${water} oz`
+        : [protein > 0 && `+${protein}g protein`, calories > 0 && `${calories} kcal`, result.effectsApplied[0]?.dose]
+          .filter(Boolean)
+          .join(' · ') || undefined;
+      const logEntry = pushLog({ activityType: result.entry.itemName, xp: 0, notes: logNotes, source });
+      emitToUser(io, userId, 'activity-logged', logEntry);
+    }
+    return res.json({ success: true, ...result });
+  } catch (error) {
+    return sendFailure(res, error, '[CONSUME] Relog failed:');
+  }
+});
+
+// POST /api/consume/:id/void
+// There is no older delete path. This removes an entry logged in the last 10 minutes
+// and reverses that entry's totals and status effects. The quick-slot toast uses it for Undo.
+router.post('/:id/void', async (req: Request, res: Response) => {
+  const userId = userIdOf(req);
+  if (!userId) return res.status(401).json({ success: false, error: 'Missing user' });
+  const date = typeof req.body?.date === 'string' ? req.body.date : (typeof req.query.date === 'string' ? req.query.date : undefined);
+  try {
+    const result = await voidConsumption(userId, req.params.id, { date });
+    return res.json({ success: true, ...result });
+  } catch (error) {
+    return sendFailure(res, error, '[CONSUME] Void failed:');
+  }
+});
 
 // GET /api/consume?date=YYYY-MM-DD
 // Lists that day's food log. Rows logged before ids existed are assigned one and saved.

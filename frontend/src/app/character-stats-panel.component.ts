@@ -61,6 +61,17 @@ interface ScaleReading {
   bodyWaterPct: number | null;
   skeletalMuscleMassLb: number | null;
   weightLb: number | null;
+  leanMassLb?: number | null;
+  leanMassPct?: number | null;
+  fatMassLb?: number | null;
+  bmi?: number | null;
+  visceralFatIndex?: number | null;
+  subcutaneousFatLb?: number | null;
+  subcutaneousFatPct?: number | null;
+  agRatioPct?: number | null;
+  androidFatLb?: number | null;
+  gynoidFatLb?: number | null;
+  bmrKcal?: number | null;
   bodyCompositionGrade: string | null;
   activityGrade: string | null;
   sleepGrade: string | null;
@@ -70,6 +81,15 @@ interface ScaleReading {
   weightLabel: string | null;
   biologicalAgeLabel: string | null;
   metabolicAgeLabel: string | null;
+  leanMassLabel?: string | null;
+  fatMassLabel?: string | null;
+  bmiLabel?: string | null;
+  visceralFatLabel?: string | null;
+  subcutaneousFatLabel?: string | null;
+  agRatioLabel?: string | null;
+  androidFatLabel?: string | null;
+  gynoidFatLabel?: string | null;
+  bmrLabel?: string | null;
 }
 
 interface CompositionRow {
@@ -720,6 +740,39 @@ function compositionRowsFor(reading: ScaleReading | null): CompositionRow[] {
   }
   if (reading.skeletalMuscleMassLb != null) {
     add('composition-muscle', 'Skeletal muscle', withVendorLabel(`${reading.skeletalMuscleMassLb} lb`, reading.skeletalMuscleMassLabel));
+  }
+  if (reading.leanMassLb != null || reading.leanMassPct != null) {
+    const bits: string[] = [];
+    if (reading.leanMassLb != null) bits.push(`${reading.leanMassLb} lb`);
+    if (reading.leanMassPct != null) bits.push(`${reading.leanMassPct}%`);
+    add('composition-lean-mass', 'Lean mass', withVendorLabel(bits.join(' · '), reading.leanMassLabel ?? null));
+  }
+  if (reading.fatMassLb != null) {
+    add('composition-fat-mass', 'Fat mass', withVendorLabel(`${reading.fatMassLb} lb`, reading.fatMassLabel ?? null));
+  }
+  if (reading.bmi != null) {
+    add('composition-bmi', 'BMI', withVendorLabel(String(reading.bmi), reading.bmiLabel ?? null));
+  }
+  if (reading.visceralFatIndex != null) {
+    add('composition-visceral-fat', 'Visceral fat', withVendorLabel(String(reading.visceralFatIndex), reading.visceralFatLabel ?? null));
+  }
+  if (reading.subcutaneousFatLb != null || reading.subcutaneousFatPct != null) {
+    const bits: string[] = [];
+    if (reading.subcutaneousFatLb != null) bits.push(`${reading.subcutaneousFatLb} lb`);
+    if (reading.subcutaneousFatPct != null) bits.push(`${reading.subcutaneousFatPct}%`);
+    add('composition-subcutaneous-fat', 'Subcutaneous fat', withVendorLabel(bits.join(' · '), reading.subcutaneousFatLabel ?? null));
+  }
+  if (reading.agRatioPct != null) {
+    add('composition-ag-ratio', 'A/G ratio', withVendorLabel(String(reading.agRatioPct), reading.agRatioLabel ?? null));
+  }
+  if (reading.androidFatLb != null) {
+    add('composition-android-fat', 'Android fat', withVendorLabel(`${reading.androidFatLb} lb`, reading.androidFatLabel ?? null));
+  }
+  if (reading.gynoidFatLb != null) {
+    add('composition-gynoid-fat', 'Gynoid fat', withVendorLabel(`${reading.gynoidFatLb} lb`, reading.gynoidFatLabel ?? null));
+  }
+  if (reading.bmrKcal != null) {
+    add('composition-bmr', 'BMR', withVendorLabel(`${reading.bmrKcal} kcal`, reading.bmrLabel ?? null));
   }
   if (reading.weightLb != null) {
     add('composition-weight', 'Weight', withVendorLabel(`${reading.weightLb} lb`, reading.weightLabel));

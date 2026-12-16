@@ -284,6 +284,11 @@ function normalize(input: ConsumptionInput, now: Date): NormalizedConsumption {
   };
 }
 
+/** Reject a template payload with the same rules as a manual log. */
+export function assertConsumptionInput(input: ConsumptionInput, now: Date = new Date()): void {
+  normalize(input, now);
+}
+
 function dosesFrom<T>(effect: StatusEffect | undefined): T[] {
   const doses = effect?.meta && Array.isArray((effect.meta as { doses?: unknown }).doses)
     ? (effect.meta as { doses: T[] }).doses
@@ -408,6 +413,7 @@ async function writeConsumption(
     notes: normalized.notes?.trim() ? normalized.notes.trim() : null,
     buffValue: normalized.buffValue ?? null,
     consumedAt: normalized.consumedAt.toISOString(),
+    loggedAt: now.toISOString(),
     dietFlags,
     editedAt: null,
     edits: [],
@@ -558,6 +564,7 @@ interface ItemSnapshot {
   notes: string | null;
   buffValue: string | null;
   consumedAt: string;
+  loggedAt: string | null;
   dietFlags: string[];
   editedAt: string | null;
   edits: FoodLogEdit[];
@@ -602,6 +609,7 @@ function toFoodLogItem(snapshot: ItemSnapshot): FoodLogItem {
     ...(snapshot.supplements.length > 0 ? { supplements: snapshot.supplements } : {}),
     ...(snapshot.notes ? { notes: snapshot.notes } : {}),
     ...(snapshot.buffValue ? { buffValue: snapshot.buffValue } : {}),
+    ...(snapshot.loggedAt ? { loggedAt: snapshot.loggedAt } : {}),
     ...(snapshot.dietFlags.length > 0 ? { dietFlags: snapshot.dietFlags } : {}),
     ...(snapshot.editedAt ? { editedAt: snapshot.editedAt } : {}),
     ...(snapshot.edits.length > 0 ? { edits: snapshot.edits } : {}),
@@ -630,6 +638,7 @@ function readSnapshot(item: FoodLogItem, fallbackId: string): ItemSnapshot {
     notes,
     buffValue,
     consumedAt: item.ts,
+    loggedAt: typeof item.loggedAt === 'string' && item.loggedAt ? item.loggedAt : null,
     dietFlags: flagsFor(itemName, notes, buffValue, addedSugarG),
     editedAt: item.editedAt ?? null,
     edits: Array.isArray(item.edits) ? item.edits : [],
@@ -690,6 +699,140 @@ export async function listConsumption(
     proteinGrams: finiteNumber(entry?.protein_grams_logged),
     mealCount: finiteNumber(entry?.meal_count),
     hydrationOz: entry?.hydration_oz ?? null,
+  };
+}
+
+export interface LocatedConsumption {
+  date: string;
+  entry: PublicConsumptionEntry;
+  buffValue: string | null;
+}
+
+/** One journal food row by id, scoped to the user. `dateHint` is searched first. */
+export async function findConsumptionEntry(
+  userId: string,
+  id: string,
+  dateHint: string | null,
+  options: ConsumptionOptions = {},
+): Promise<LocatedConsumption | null> {
+  const located = await locateEntry(journalOf(options), userId, id, dateHint);
+  if (!located) return null;
+  const snapshot = readSnapshot(located.day.food_log[located.index], id);
+  return {
+    date: located.date,
+    entry: presentEntry(located.date, snapshot),
+    buffValue: snapshot.buffValue,
+  };
+}
+
+/** How long after logging an entry can still be undone. Matches a short reward toast, with room for a slow tap. */
+export const CONSUMPTION_VOID_WINDOW_MS = 10 * 60 * 1000;
+
+export interface ConsumptionVoidResult {
+  id: string;
+  date: string;
+  voided: true;
+  proteinGrams: number;
+  mealCount: number;
+  hydrationOz: number | null;
+  effects: StatusEffect[];
+  effectsError: string | null;
+  message: string;
+}
+
+/**
+ * Remove one consumption entry and reverse its totals and status effects.
+ * Only an entry whose loggedAt (or consumedAt, for a legacy row) is inside
+ * CONSUMPTION_VOID_WINDOW_MS can be voided. There is no older delete path.
+ */
+export async function voidConsumption(
+  userId: string,
+  id: string,
+  input: { date?: string } = {},
+  options: ConsumptionOptions = {},
+): Promise<ConsumptionVoidResult> {
+  if (!id || typeof id !== 'string' || id.trim() === '' || id.length > 80) {
+    throw new ConsumptionError('not_found', 'Consumption entry not found', 404);
+  }
+  const dateHint = readDateHint(input.date);
+  const journal = journalOf(options);
+  const located = await locateEntry(journal, userId, id, dateHint);
+  if (!located) throw new ConsumptionError('not_found', 'Consumption entry not found', 404);
+
+  const now = options.now ?? new Date();
+  const before = readSnapshot(located.day.food_log[located.index], id);
+  const loggedAt = before.loggedAt ?? before.consumedAt;
+  const loggedMs = new Date(loggedAt).getTime();
+  const age = now.getTime() - loggedMs;
+  if (!Number.isFinite(loggedMs) || age > CONSUMPTION_VOID_WINDOW_MS || age < -60_000) {
+    throw new ConsumptionError(
+      'void_expired',
+      'Only an entry logged in the last 10 minutes can be undone',
+      409,
+    );
+  }
+
+  const after: ItemSnapshot = {
+    ...before,
+    protein: 0,
+    calories: 0,
+    waterOz: 0,
+    caffeineMg: 0,
+    addedSugarG: 0,
+    totalSugarG: null,
+    alcohol: null,
+    supplements: [],
+  };
+  const proteinGrams = finiteNumber(located.day.protein_grams_logged);
+  const mealCount = finiteNumber(located.day.meal_count);
+  const hydrationOz = located.day.hydration_oz ?? null;
+  const nextProtein = Math.max(0, proteinGrams - before.protein);
+  const nextMeals = Math.max(0, mealCount - (before.calories > 0 ? 1 : 0));
+  const nextHydration = before.waterOz === 0
+    ? hydrationOz
+    : Math.max(0, (hydrationOz ?? 0) - before.waterOz);
+  const proteinLevel: 'low' | 'medium' | 'high' =
+    nextProtein >= 130 ? 'high' : nextProtein >= 80 ? 'medium' : 'low';
+  const foodLog = located.day.food_log.filter((_, index) => index !== located.index);
+  await journal.upsertJournalEntry(userId, {
+    entry_date: located.date,
+    protein_grams_logged: nextProtein,
+    protein_level: proteinLevel,
+    meal_count: nextMeals,
+    food_log: foodLog,
+    ...(nextHydration !== null ? { hydration_oz: nextHydration } : {}),
+  });
+
+  let effects: StatusEffect[] = [];
+  let effectsError: string | null = null;
+  try {
+    effects = await recalculateAfterCorrection(userId, {
+      date: located.date,
+      before,
+      after,
+      proteinGrams: nextProtein,
+      oldProteinTotal: proteinGrams,
+      hydrationOz: nextHydration ?? 0,
+      oldHydration: hydrationOz ?? 0,
+      proteinChanged: before.protein !== 0,
+      waterChanged: before.waterOz !== 0,
+    }, options);
+    emitToUser(io, userId, 'status-effects-updated', { at: now.toISOString() });
+  } catch (err) {
+    effectsError = err instanceof Error ? err.message : 'status effects failed';
+    console.error(`[CONSUME] Void effects failed for ${userId}: ${effectsError}`);
+  }
+
+  return {
+    id: before.id,
+    date: located.date,
+    voided: true,
+    proteinGrams: nextProtein,
+    mealCount: nextMeals,
+    hydrationOz: nextHydration,
+    effects,
+    effectsError,
+    message: `Undid ${before.itemName}.`,
   };
 }
 

@@ -43,7 +43,7 @@ import {
   MemoryWearableXpAwardStore,
   setWearableXpAwardStore,
 } from './wearableXpAward.store';
-import { awardDailyWearableMetrics, loadGoogleSleep, loadOuraSleep } from './wearableMetricXp.service';
+import { awardDailyWearableMetrics, awardPostedHumeScan, loadGoogleSleep, loadOuraSleep } from './wearableMetricXp.service';
 import { setHumeScanSource } from './humeScanSource';
 
 const NOW = new Date('2026-11-14T18:00:00.000Z');
@@ -321,6 +321,78 @@ describe('awardDailyWearableMetrics', () => {
     expect(second.awards.find(line => line.metric === 'hume-trend')).toMatchObject({ xp: 0, replay: true });
   });
 
+  it('does not pay Oura sleep or readiness again when Google Health syncs the same day', async () => {
+    mockOura.isConfigured.mockReturnValue(true);
+    mockOura.hasTokens.mockResolvedValue(true);
+    mockOura.getSleepData.mockResolvedValue({
+      hours: 7.5,
+      score: 80,
+      vitality: 8,
+      efficiency: 90,
+      deep_min: 0,
+      rem_min: 0,
+      light_min: 0,
+      awake_min: 0,
+    });
+    mockOura.getReadiness.mockResolvedValue({ score: 69, date: '2026-11-14' });
+    mockGetActivityLog.mockResolvedValue([{ activity_type: 'workout-mobility' }]);
+
+    const ouraNight = await awardDailyWearableMetrics({
+      userId: 'player-1',
+      date: '2026-11-14',
+      now: NOW,
+      fetchDevices: true,
+      steps: null,
+      stepsSource: null,
+    });
+    expect(ouraNight.awards.find(line => line.metric === 'sleep')).toMatchObject({
+      xp: 15,
+      source: 'oura',
+      replay: false,
+      dedupeKey: 'wearable:sleep:2026-11-14',
+    });
+    expect(ouraNight.awards.find(line => line.metric === 'readiness-adherence')).toMatchObject({
+      xp: 10,
+      replay: false,
+      dedupeKey: 'wearable:readiness-adherence:2026-11-14',
+    });
+    expect(ouraNight.skipped.find(line => line.metric === 'steps')?.reason).toBe('steps_source');
+    expect(ouraNight.totalXp).toBe(25);
+    expect(ouraNight.passiveXp).toBe(25);
+
+    const googleSync = await awardDailyWearableMetrics({
+      userId: 'player-1',
+      date: '2026-11-14',
+      now: NOW,
+      steps: 10000,
+      stepsSource: 'google-health',
+      fetchDevices: true,
+    });
+    expect(googleSync.awards.find(line => line.metric === 'sleep')).toMatchObject({
+      xp: 0,
+      replay: true,
+      dedupeKey: 'wearable:sleep:2026-11-14',
+    });
+    expect(googleSync.awards.find(line => line.metric === 'readiness-adherence')).toMatchObject({
+      xp: 0,
+      replay: true,
+      dedupeKey: 'wearable:readiness-adherence:2026-11-14',
+    });
+    expect(googleSync.awards.find(line => line.metric === 'steps')).toMatchObject({
+      xp: 10,
+      replay: false,
+      source: 'google-health',
+    });
+    expect(googleSync.totalXp).toBe(10);
+    expect(await awards.passiveXpOnDate('player-1', '2026-11-14')).toBe(35);
+    expect(mockPersist).toHaveBeenCalledTimes(3);
+    expect(mockPersist.mock.calls.map(call => call[1])).toEqual([
+      [{ className: 'Warrior', xp: 15 }],
+      [{ className: 'Warrior', xp: 10 }],
+      [{ className: 'Warrior', xp: 10 }],
+    ]);
+  });
+
   it('loads Oura first and does not call Google when Oura has the night', async () => {
     mockOura.isConfigured.mockReturnValue(true);
     mockOura.hasTokens.mockResolvedValue(true);
@@ -373,5 +445,90 @@ describe('awardDailyWearableMetrics', () => {
     mockGoogle.getSleepData.mockRejectedValue(new Error('google down'));
     expect(await loadOuraSleep('player-1', '2026-11-14')).toBeNull();
     expect(await loadGoogleSleep('player-1', '2026-11-14')).toBeNull();
+  });
+
+  it('pays one Hume scan per ISO week from a posted reading and does not pay it again from sync', async () => {
+    const now = new Date('2026-11-11T18:00:00.000Z');
+    const first = await awardPostedHumeScan('player-1', {
+      source: 'hume',
+      measuredAt: '2026-11-09T18:00:00.000Z',
+      appRecordId: 'hume-body:2026-11-09',
+      leanMassLb: 120,
+      skeletalMuscleMassLb: 40,
+    }, now);
+    expect(first).toMatchObject({
+      xp: 15,
+      replay: false,
+      dedupeKey: 'wearable:hume-scan:2026-W46',
+      activityType: 'recovery-wearable-hume-scan',
+      className: 'Warrior',
+      awardDate: '2026-11-09',
+      countsTowardPassiveCap: false,
+    });
+    expect(await awards.passiveXpOnDate('player-1', '2026-11-09')).toBe(0);
+
+    const sameWeek = await awardPostedHumeScan('player-1', {
+      source: 'hume',
+      measuredAt: '2026-11-10T18:00:00.000Z',
+      appRecordId: 'hume-body:2026-11-10',
+      leanMassLb: 121,
+    }, now);
+    expect(sameWeek.xp).toBe(0);
+    expect(sameWeek.replay).toBe(true);
+    expect(sameWeek.previouslyAwarded).toBe(15);
+    expect(sameWeek.reason).toBe('duplicate');
+
+    const priorWeek = await awardPostedHumeScan('player-1', {
+      source: 'hume',
+      measuredAt: '2026-11-08T18:00:00.000Z',
+      appRecordId: 'hume-body:2026-11-08',
+    }, now);
+    expect(priorWeek.xp).toBe(15);
+    expect(priorWeek.dedupeKey).toBe('wearable:hume-scan:2026-W45');
+
+    const tooOld = await awardPostedHumeScan('player-1', {
+      source: 'hume',
+      measuredAt: '2026-11-07T18:00:00.000Z',
+      appRecordId: 'hume-body:2026-11-07',
+    }, now);
+    expect(tooOld.xp).toBe(0);
+    expect(tooOld.reason).toBe('outside_window');
+
+    const synced = await awardDailyWearableMetrics({
+      userId: 'player-1',
+      date: '2026-11-11',
+      now,
+      ouraSleep: null,
+      readinessScore: null,
+      scans: [{
+        source: 'hume',
+        measuredAt: '2026-11-09T18:00:00.000Z',
+        appRecordId: 'hume-body:2026-11-09',
+        leanMassLb: 120,
+      }],
+    });
+    expect(synced.awards.find(line => line.metric === 'hume-scan')).toMatchObject({ xp: 0, replay: true });
+    expect(synced.totalXp).toBe(0);
+    expect(mockPersist).toHaveBeenCalledTimes(2);
+  });
+
+  it('still pays the weekly scan when the passive cap is already full', async () => {
+    await awards.insert({
+      userId: 'player-1',
+      dedupeKey: 'wearable:sleep:2026-11-09',
+      metric: 'sleep',
+      awardDate: '2026-11-09',
+      source: 'oura',
+      activityType: 'recovery-wearable-sleep',
+      className: 'Warrior',
+      xpAwarded: 40,
+    });
+    const result = await awardPostedHumeScan('player-1', {
+      source: 'hume',
+      measuredAt: '2026-11-09T18:00:00.000Z',
+      appRecordId: 'hume-body:capped',
+    }, new Date('2026-11-11T18:00:00.000Z'));
+    expect(result.xp).toBe(15);
+    expect(await awards.passiveXpOnDate('player-1', '2026-11-09')).toBe(40);
   });
 });

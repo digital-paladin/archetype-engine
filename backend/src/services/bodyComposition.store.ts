@@ -1,9 +1,11 @@
 import { getSupabaseAdmin } from '../lib/supabase';
-import { BodyCompositionReading, StoredBodyComposition } from '../domain/bodyComposition';
+import { FieldEdit, StoredBodyComposition } from '../domain/bodyComposition';
 
 export interface BodyCompositionStore {
   findByIdempotency(userId: string, key: string): Promise<StoredBodyComposition | null>;
+  findById(userId: string, id: string): Promise<StoredBodyComposition | null>;
   insert(reading: StoredBodyComposition): Promise<StoredBodyComposition>;
+  update(reading: StoredBodyComposition): Promise<StoredBodyComposition>;
   list(userId: string, limit: number): Promise<StoredBodyComposition[]>;
 }
 
@@ -23,6 +25,11 @@ export class MemoryBodyCompositionStore implements BodyCompositionStore {
     return found ? clone(found) : null;
   }
 
+  async findById(userId: string, id: string): Promise<StoredBodyComposition | null> {
+    const found = this.rows.find(row => row.userId === userId && row.id === id);
+    return found ? clone(found) : null;
+  }
+
   async insert(reading: StoredBodyComposition): Promise<StoredBodyComposition> {
     if (this.rows.some(row => row.userId === reading.userId && row.idempotencyKey === reading.idempotencyKey)) {
       const err = new Error('duplicate key') as Error & { code: string };
@@ -30,6 +37,17 @@ export class MemoryBodyCompositionStore implements BodyCompositionStore {
       throw err;
     }
     this.rows.push(clone(reading));
+    return clone(reading);
+  }
+
+  async update(reading: StoredBodyComposition): Promise<StoredBodyComposition> {
+    const index = this.rows.findIndex(row => row.userId === reading.userId && row.id === reading.id);
+    if (index < 0) {
+      const err = new Error('reading not found') as Error & { code: string };
+      err.code = 'PGRST116';
+      throw err;
+    }
+    this.rows[index] = clone(reading);
     return clone(reading);
   }
 
@@ -58,13 +76,46 @@ function bool(value: unknown): boolean | null {
   return null;
 }
 
+function editsOf(value: unknown): FieldEdit[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((row): row is FieldEdit => !!row && typeof row === 'object' && typeof (row as FieldEdit).idempotencyKey === 'string');
+}
+
 function iso(value: unknown): string {
   if (value instanceof Date) return value.toISOString();
   return new Date(String(value)).toISOString();
 }
 
-export function readingToRow(reading: StoredBodyComposition): Record<string, unknown> {
-  return {
+/** Columns added in 020. Omitted on insert when null so a database that has not applied 020 still accepts the original payload. */
+const EXTENSION_COLUMNS: Array<{ key: keyof StoredBodyComposition; column: string }> = [
+  { key: 'leanMassLb', column: 'lean_mass_lb' },
+  { key: 'leanMassPct', column: 'lean_mass_pct' },
+  { key: 'fatMassLb', column: 'fat_mass_lb' },
+  { key: 'bmi', column: 'bmi' },
+  { key: 'visceralFatIndex', column: 'visceral_fat_index' },
+  { key: 'subcutaneousFatLb', column: 'subcutaneous_fat_lb' },
+  { key: 'subcutaneousFatPct', column: 'subcutaneous_fat_pct' },
+  { key: 'agRatioPct', column: 'ag_ratio_pct' },
+  { key: 'androidFatLb', column: 'android_fat_lb' },
+  { key: 'gynoidFatLb', column: 'gynoid_fat_lb' },
+  { key: 'bmrKcal', column: 'bmr_kcal' },
+  { key: 'leanMassLabel', column: 'lean_mass_label' },
+  { key: 'fatMassLabel', column: 'fat_mass_label' },
+  { key: 'bmiLabel', column: 'bmi_label' },
+  { key: 'visceralFatLabel', column: 'visceral_fat_label' },
+  { key: 'subcutaneousFatLabel', column: 'subcutaneous_fat_label' },
+  { key: 'agRatioLabel', column: 'ag_ratio_label' },
+  { key: 'androidFatLabel', column: 'android_fat_label' },
+  { key: 'gynoidFatLabel', column: 'gynoid_fat_label' },
+  { key: 'bmrLabel', column: 'bmr_label' },
+];
+
+export function readingToRow(
+  reading: StoredBodyComposition,
+  opts?: { includeExtensions?: boolean },
+): Record<string, unknown> {
+  const includeExtensions = opts?.includeExtensions === true;
+  const row: Record<string, unknown> = {
     id: reading.id,
     user_id: reading.userId,
     idempotency_key: reading.idempotencyKey,
@@ -93,6 +144,13 @@ export function readingToRow(reading: StoredBodyComposition): Record<string, unk
     metabolic_age_label: reading.metabolicAgeLabel,
     created_at: reading.createdAt,
   };
+  for (const field of EXTENSION_COLUMNS) {
+    const value = reading[field.key];
+    if (includeExtensions || value != null) row[field.column] = value;
+  }
+  const edits = reading.edits ?? [];
+  if (includeExtensions || edits.length > 0) row.edits = edits;
+  return row;
 }
 
 export function rowToReading(row: Record<string, unknown>): StoredBodyComposition {
@@ -114,6 +172,17 @@ export function rowToReading(row: Record<string, unknown>): StoredBodyCompositio
     bodyWaterPct: num(row.body_water_pct),
     skeletalMuscleMassLb: num(row.skeletal_muscle_mass_lb),
     weightLb: num(row.weight_lb),
+    leanMassLb: num(row.lean_mass_lb),
+    leanMassPct: num(row.lean_mass_pct),
+    fatMassLb: num(row.fat_mass_lb),
+    bmi: num(row.bmi),
+    visceralFatIndex: num(row.visceral_fat_index),
+    subcutaneousFatLb: num(row.subcutaneous_fat_lb),
+    subcutaneousFatPct: num(row.subcutaneous_fat_pct),
+    agRatioPct: num(row.ag_ratio_pct),
+    androidFatLb: num(row.android_fat_lb),
+    gynoidFatLb: num(row.gynoid_fat_lb),
+    bmrKcal: num(row.bmr_kcal),
     bodyCompositionGrade: text(row.body_composition_grade),
     activityGrade: text(row.activity_grade),
     sleepGrade: text(row.sleep_grade),
@@ -123,6 +192,16 @@ export function rowToReading(row: Record<string, unknown>): StoredBodyCompositio
     weightLabel: text(row.weight_label),
     biologicalAgeLabel: text(row.biological_age_label),
     metabolicAgeLabel: text(row.metabolic_age_label),
+    leanMassLabel: text(row.lean_mass_label),
+    fatMassLabel: text(row.fat_mass_label),
+    bmiLabel: text(row.bmi_label),
+    visceralFatLabel: text(row.visceral_fat_label),
+    subcutaneousFatLabel: text(row.subcutaneous_fat_label),
+    agRatioLabel: text(row.ag_ratio_label),
+    androidFatLabel: text(row.android_fat_label),
+    gynoidFatLabel: text(row.gynoid_fat_label),
+    bmrLabel: text(row.bmr_label),
+    edits: editsOf(row.edits),
     createdAt: iso(row.created_at),
   };
 }
@@ -134,6 +213,17 @@ export class SupabaseBodyCompositionStore implements BodyCompositionStore {
       .select('*')
       .eq('user_id', userId)
       .eq('idempotency_key', key)
+      .maybeSingle();
+    if (error) throw error;
+    return data ? rowToReading(data as Record<string, unknown>) : null;
+  }
+
+  async findById(userId: string, id: string): Promise<StoredBodyComposition | null> {
+    const { data, error } = await getSupabaseAdmin()
+      .from('body_composition_readings')
+      .select('*')
+      .eq('user_id', userId)
+      .eq('id', id)
       .maybeSingle();
     if (error) throw error;
     return data ? rowToReading(data as Record<string, unknown>) : null;
@@ -153,6 +243,18 @@ export class SupabaseBodyCompositionStore implements BodyCompositionStore {
       }
       throw error;
     }
+    return rowToReading(data as Record<string, unknown>);
+  }
+
+  async update(reading: StoredBodyComposition): Promise<StoredBodyComposition> {
+    const { data, error } = await getSupabaseAdmin()
+      .from('body_composition_readings')
+      .update(readingToRow(reading, { includeExtensions: true }))
+      .eq('user_id', reading.userId)
+      .eq('id', reading.id)
+      .select('*')
+      .single();
+    if (error) throw error;
     return rowToReading(data as Record<string, unknown>);
   }
 

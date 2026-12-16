@@ -226,4 +226,31 @@ describe('Hume scan and trend rules', () => {
     ];
     expect(humeTrendAward(gapped, now).xp).toBe(0);
   });
+
+  it('uses leanMassLb for the trend and falls back to skeletal muscle only on old rows', () => {
+    const now = new Date('2026-11-09T18:00:00.000Z');
+    const weeks = ['2026-10-19', '2026-10-26', '2026-11-02', '2026-11-09'];
+    const leanFlat = weeks.map((date, index) => scan(date, {
+      leanMassLb: 120,
+      skeletalMuscleMassLb: 40 + index,
+      bodyFatPct: 20,
+      weightLb: 180,
+    }));
+    expect(humeTrendAward(leanFlat, now).xp).toBe(0);
+
+    const leanUp = weeks.map((date, index) => scan(date, {
+      leanMassLb: 120 + index,
+      skeletalMuscleMassLb: 40,
+      bodyFatPct: 20,
+      weightLb: 180,
+    }));
+    expect(humeTrendAward(leanUp, now).xp).toBe(25);
+
+    const oldRows = weeks.map((date, index) => scan(date, {
+      skeletalMuscleMassLb: 40 + index,
+      bodyFatPct: 20,
+      weightLb: 180,
+    }));
+    expect(humeTrendAward(oldRows, now).xp).toBe(25);
+  });
 });

@@ -1,9 +1,13 @@
 import { randomUUID } from 'crypto';
 import {
   BodyCompositionDraft,
+  BodyCompositionError,
   BodyCompositionReading,
+  FieldEdit,
   StoredBodyComposition,
+  formatFieldValue,
   parseBodyCompositionBody,
+  parseBodyCompositionCorrection,
   parseListLimit,
   toPublicReading,
 } from '../domain/bodyComposition';
@@ -14,13 +18,22 @@ export interface LogBodyCompositionResult {
   idempotentReplay: boolean;
 }
 
+export interface CorrectBodyCompositionResult {
+  reading: BodyCompositionReading;
+  idempotentReplay: boolean;
+  changes: string[];
+}
+
+const MAX_STORED_EDITS = 50;
+
 function isUniqueViolation(err: unknown): boolean {
   return (err as { code?: string })?.code === '23505';
 }
 
 /**
  * Insert one scale reading. A repeated idempotency key returns the original
- * row and does not apply the second payload. No XP is awarded.
+ * row and does not apply the second payload. This function does not award XP.
+ * The system route calls the wearable awarder after a successful write.
  */
 export async function logBodyComposition(userId: string, body: unknown): Promise<LogBodyCompositionResult> {
   const draft: BodyCompositionDraft = parseBodyCompositionBody(body);
@@ -32,6 +45,7 @@ export async function logBodyComposition(userId: string, body: unknown): Promise
     ...draft,
     id: randomUUID(),
     userId,
+    edits: [],
     createdAt: new Date().toISOString(),
   };
 
@@ -45,6 +59,61 @@ export async function logBodyComposition(userId: string, body: unknown): Promise
     }
     throw err;
   }
+}
+
+function draftOf(row: StoredBodyComposition): BodyCompositionDraft {
+  const { id: _id, userId: _userId, createdAt: _createdAt, edits: _edits, ...draft } = row;
+  return draft;
+}
+
+/**
+ * Field-level correction. A repeated correction key returns the row as it is
+ * now and the original change list. It does not apply the second payload.
+ */
+export async function correctBodyComposition(
+  userId: string,
+  id: string,
+  body: unknown,
+  opts: { authKind: 'user' | 'service'; now?: Date },
+): Promise<CorrectBodyCompositionResult> {
+  const correction = parseBodyCompositionCorrection(body);
+  const readings = getBodyCompositionStore();
+  const current = await readings.findById(userId, id);
+  if (!current) throw new BodyCompositionError('not_found', 'Body composition reading not found', 404);
+
+  const prior = (current.edits ?? []).find(edit => edit.idempotencyKey === correction.idempotencyKey);
+  if (prior) {
+    return { reading: toPublicReading(current), idempotentReplay: true, changes: prior.changes };
+  }
+
+  const nextDraft: BodyCompositionDraft = { ...draftOf(current), ...correction.patch };
+  const changes: string[] = [];
+  const previous: Record<string, unknown> = {};
+  for (const key of Object.keys(correction.patch) as Array<keyof BodyCompositionDraft>) {
+    const before = current[key];
+    const after = nextDraft[key];
+    if (before === after) continue;
+    previous[key] = before ?? null;
+    changes.push(`${key}: ${formatFieldValue(before)} -> ${formatFieldValue(after)}`);
+  }
+  if (changes.length === 0) {
+    throw new BodyCompositionError('no_change', 'The reading already has those values', 400);
+  }
+
+  const edit: FieldEdit = {
+    idempotencyKey: correction.idempotencyKey,
+    reason: correction.reason,
+    changes,
+    previous,
+    at: (opts.now ?? new Date()).toISOString(),
+    source: opts.authKind === 'service' ? 'service' : 'user',
+  };
+  const saved = await readings.update({
+    ...current,
+    ...nextDraft,
+    edits: [...(current.edits ?? []), edit].slice(-MAX_STORED_EDITS),
+  });
+  return { reading: toPublicReading(saved), idempotentReplay: false, changes };
 }
 
 /** Newest measured_at first. `limit` defaults to 50 and caps at 200. */

@@ -22,6 +22,13 @@ import {
   template: `
     <section class="eso-panel obj-tracker" aria-label="Objectives" data-testid="objectives-tracker">
       <h2 class="eso-panel-title">Objectives</h2>
+      <button
+        type="button"
+        class="obj-checkin"
+        data-testid="training-checkin-entry"
+        (click)="openCheckin()">
+        Training check-in
+      </button>
 
       <ng-container *ngIf="view() as tracker">
         <p class="obj-empty" *ngIf="tracker.empty" data-testid="objectives-empty">No active objectives.</p>
@@ -96,6 +103,25 @@ import {
     }
     .obj-tracker {
       padding-bottom: 10px;
+    }
+    .obj-checkin {
+      display: flex;
+      align-items: center;
+      min-height: 44px;
+      margin: 0 0 8px;
+      padding: 4px 2px;
+      background: transparent;
+      border: none;
+      color: var(--eso-gold-bright, #f2c96a);
+      font-family: 'Open Sans', sans-serif;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .obj-checkin:hover { color: #fff4d2; }
+    .obj-checkin:focus-visible {
+      outline: 3px solid #fff8e8;
+      outline-offset: -3px;
     }
     .obj-empty {
       margin: 0;
@@ -229,6 +255,10 @@ export class ObjectivesTrackerComponent {
     showAll: this.showAll(),
     metrics: metricsFromFoodAndVitals(this.food(), this.vitals()),
   }));
+
+  openCheckin(): void {
+    window.dispatchEvent(new CustomEvent('navigate-to-panel', { detail: { panelId: 'health' } }));
+  }
 
   toggleGroup(id: TrackerGroupId): void {
     const next = new Set(this.collapsed());

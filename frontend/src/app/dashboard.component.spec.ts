@@ -123,12 +123,19 @@ class SystemNoticeStub {}
 @Component({ selector: 'app-training-log-panel', standalone: true, template: '' })
 class TrainingLogStub {}
 
+@Component({ selector: 'app-training-checkin', standalone: true, template: '' })
+class TrainingCheckinStub {}
+
+@Component({ selector: 'app-quick-slots', standalone: true, template: '' })
+class QuickSlotsStub {}
+
 const PANEL_STUBS = [
   CharacterDisplayStub, StatusEffectsStub, CharacterStatsStub, CollectionsStub, SkillsStub,
   BodyDiagramStub, SleepPanelStub, AcmStub, FoodLogStub, QuestsStub, AnalyticsStub,
   VaultStub, CourageStub, RewardsStub, TreasuryStub, BillingStub, IntegrationsStub,
   QuestLinesStub, InventoryStub, CraftingStub, TodoistStub, ActivitySessionStub,
   HotbarStub, LootStub, SystemWindowStub, SystemNoticeStub, TrainingLogStub,
+  TrainingCheckinStub, QuickSlotsStub,
 ];
 
 describe('DashboardComponent Quick Log', () => {
@@ -179,6 +186,22 @@ describe('DashboardComponent Quick Log', () => {
   afterEach(() => {
     fixture.destroy();
     httpMock.verify();
+  });
+
+  it('keeps one character display mounted when the active tab changes', () => {
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelectorAll('app-character-display')).toHaveLength(1);
+    const stage = root.querySelector('[data-testid="character-stage"]');
+    expect(stage?.querySelector('app-character-display')).toBeTruthy();
+
+    fixture.componentInstance.setPanel('quests');
+    fixture.detectChanges();
+    expect(root.querySelectorAll('app-character-display')).toHaveLength(1);
+
+    fixture.componentInstance.setPanel('buffs');
+    fixture.detectChanges();
+    expect(root.querySelectorAll('app-character-display')).toHaveLength(1);
+    expect(root.querySelector('[data-testid="character-stage"] app-character-display')).toBeTruthy();
   });
 
   it('shows Quick Log, including recovery quests, on the default Character tab', () => {

@@ -83,6 +83,8 @@ Base URL is the backend origin. Send `Authorization: Bearer <token>` on every ca
 | `POST` | `/api/system/credentials` | **player only** | Mint a service key. |
 | `GET` | `/api/system/credentials` | **player only** | List keys (no secret). |
 | `DELETE` | `/api/system/credentials/:id` | **player only** | Revoke. |
+| `POST` | `/api/system/training-checkin` | player or service | Save one check-in for a civil day. Protein is summed from consumption. Marks the logging quest objective done when that quest exists. Does not clear it and does not pay XP. |
+| `GET` | `/api/system/training-checkin?date=YYYY-MM-DD` | player or service | The saved check-in, the live protein total against the floor, and whether the logging objective is done. |
 
 `GET /api/system/status` returns one row per `character_stats` class for the credential's user: `className`, `level`, `currentXp`, `totalXp`, sorted by class name. It does not read the markdown character sheet. It does not return the profile, birth date, or `rpg_stats` (the personal API key is stored there). An empty `trees` array means that user has no class rows yet. The stdio server in [`mcp/archetype-system`](../mcp/archetype-system/README.md) calls this route with the System key.
 
@@ -288,6 +290,37 @@ curl -X POST "$API/api/system/quests" \
   -H "Content-Type: application/json" \
   -d '{"idempotencyKey":"hidden:door","kind":"hidden","title":"Secret Door Protocol","description":"Sealed.","objectives":[{"label":"Wait"}],"xpReward":{"Sage":15}}'
 ```
+
+## Training check-in
+
+A separate daily from **Physical training or therapy**. That quest pays Warrior +10 for doing a session. The check-in pays Sage +5 for logging, including a rest day such as Thursday. The engine does not create this quest and does not clear it.
+
+The System client creates it with `POST /api/system/quests`. Proposed reward: **Sage +5**, stored on the quest as `xpReward`. That map is `TRAINING_CHECKIN_XP_PROPOSAL` in `backend/src/domain/trainingCheckin.ts`. Clear pays whatever was stored. This route does not apply it.
+
+```json
+{
+  "idempotencyKey": "grokbot-daily-2026-12-01-training-checkin",
+  "kind": "daily",
+  "title": "Training check-in",
+  "description": "Log pain, protein, and whether you trained. This pays for logging, including rest days. It does not replace Physical training or therapy.",
+  "objectives": [{ "id": "logged", "label": "Submit the training check-in", "target": 1 }],
+  "scheduledFor": "2026-12-01",
+  "xpReward": { "Sage": 5 },
+  "training": false
+}
+```
+
+`training` must be false so Thursday is not rejected. The idempotency key is `grokbot-daily-YYYY-MM-DD-training-checkin`. One objective; `logged` is the id the check-in completes. A lone objective is also accepted.
+
+`POST /api/system/training-checkin` saves the log and, when that quest is active, marks the objective done. Status stays `active`. `xpApplied` is empty. The player or the System client still calls `POST /api/system/quests/:id/clear` to pay the stored Sage XP. A second check-in the same day updates the row and does not pay again.
+
+Pain is 0–10 for wrist, elbow, and foot: before and after a session, or `pain.current` once when `noSession` is true. `noSession: true` requires `trained: false`. Sets, reps, and load are optional and only for a hard session. Sleep, steps, session times, and a typed protein total are rejected. Protein is the sum of that day's consumption entries, compared with the floor from `training_preferences`, then `TRAINING_CHECKIN_PROTEIN_FLOOR_GRAMS`, then the default in `backend/src/config/trainingCheckin.config.ts`.
+
+Pain is not written onto `body_status`. Those rows are injuries and can reduce activity XP. The check-in response lists active wrist, elbow, and foot rows so the Health tab can show them beside the score.
+
+Apply [`018_training_checkins.sql`](../supabase/migrations/018_training_checkins.sql) before the routes are used. Railway does not run SQL.
+
+The form is the first block on the Health tab. The Objectives tracker has a Training check-in button that opens that tab.
 
 ## Realtime
 

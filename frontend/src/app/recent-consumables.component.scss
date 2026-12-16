@@ -1,0 +1,87 @@
+.rc-panel {
+  margin-top: 8px;
+}
+
+.rc-title {
+  margin: 8px 0;
+  color: var(--eso-gold);
+  font-family: var(--font-title);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.rc-hint,
+.rc-empty,
+.rc-meta,
+.rc-toast-line {
+  color: var(--eso-text-dim);
+  font-size: 13px;
+}
+
+.rc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.rc-item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+}
+
+.rc-name {
+  color: var(--eso-text-bright);
+}
+
+.rc-item button,
+.rc-toast button {
+  font: inherit;
+  color: var(--eso-text);
+  background: var(--eso-bg-panel-alt);
+  border: 1px solid var(--eso-border);
+  cursor: pointer;
+}
+
+.rc-item button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.rc-toast {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+  padding: 10px 12px;
+  background: var(--eso-bg-panel-alt);
+  border: 1px solid var(--eso-gold-dim);
+}
+
+.rc-pop {
+  color: var(--eso-gold-bright);
+  font-family: var(--font-title);
+  font-size: 18px;
+}
+
+.rc-toast.rc-motion,
+.rc-pop.rc-motion {
+  animation: rc-pop 180ms ease-out;
+}
+
+@keyframes rc-pop {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rc-toast,
+  .rc-pop {
+    animation: none;
+    transition: none;
+  }
+}

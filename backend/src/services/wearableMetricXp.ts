@@ -56,6 +56,8 @@ export interface HumeScanReading {
   /** App record id. PR #43's idempotency key counts as one. */
   appRecordId?: string | null;
   skeletalMuscleMassLb?: number | null;
+  /** Lean mass in pounds. Trend XP prefers this over skeletal muscle. */
+  leanMassLb?: number | null;
   bodyFatPct?: number | null;
   weightLb?: number | null;
   fatMassLb?: number | null;
@@ -351,6 +353,21 @@ function finiteOrNull(value: number | null | undefined): number | null {
   return value != null && Number.isFinite(value) ? value : null;
 }
 
+/**
+ * Lean mass for the monthly trend. A recorded leanMassLb wins, including when
+ * it does not move and skeletal muscle does. skeletalMuscleMassLb is only the
+ * fallback for rows stored before lean mass had its own column.
+ */
+function leanMassForTrend(reading: HumeScanReading): number | null {
+  const explicit = finiteOrNull(reading.leanMassLb);
+  if (explicit != null && explicit > 0) return explicit;
+  if (reading.leanMassLb == null) {
+    const skeletal = finiteOrNull(reading.skeletalMuscleMassLb);
+    if (skeletal != null && skeletal > 0) return skeletal;
+  }
+  return null;
+}
+
 function fatMassLb(reading: HumeScanReading): number | null {
   const explicit = finiteOrNull(reading.fatMassLb);
   if (explicit != null && explicit > 0) return explicit;
@@ -366,12 +383,12 @@ function toComparable(reading: HumeScanReading): ComparableScan | null {
   if (!isHumeScanSource(reading.source) || !hasAwardProof(reading)) return null;
   const civilDate = scanCivilDate(reading.measuredAt);
   if (!civilDate) return null;
-  const lean = finiteOrNull(reading.skeletalMuscleMassLb);
+  const lean = leanMassForTrend(reading);
   return {
     civilDate,
     week: isoWeekKey(civilDate),
     measuredAt: reading.measuredAt,
-    lean: lean != null && lean > 0 ? lean : null,
+    lean,
     fat: fatMassLb(reading),
     fasted: reading.fasted ?? null,
   };

@@ -20,6 +20,15 @@ export default defineConfig({
   timeout: 60_000,          // Railway cold starts can be slow
   expect: { timeout: 15_000 },
 
+  // Serves this checkout so the character-stage spec checks the branch under test.
+  // The other projects keep PLAYWRIGHT_BASE_URL and talk to the deployed app.
+  webServer: {
+    command: 'npx ng serve --host 127.0.0.1 --port 4200',
+    url: 'http://127.0.0.1:4200',
+    reuseExistingServer: !process.env['CI'],
+    timeout: 180_000,
+  },
+
   use: {
     baseURL: process.env['PLAYWRIGHT_BASE_URL'] ?? 'http://localhost:4200',
     // storageState applied only on chromium project after setup creates the file
@@ -40,7 +49,14 @@ export default defineConfig({
     // ── 2. Authed smoke tests (depend on setup) ─────────────────────────────
     {
       name: 'chromium',
-      testIgnore: ['**/global.setup.ts', '**/onboarding.spec.ts', '**/auth.spec.ts', '**/demo.spec.ts'],
+      testIgnore: [
+        '**/global.setup.ts',
+        '**/onboarding.spec.ts',
+        '**/auth.spec.ts',
+        '**/demo.spec.ts',
+        '**/character-stage.spec.ts',
+        '**/training-checkin.spec.ts',
+      ],
       use: {
         ...devices['Desktop Chrome'],
         storageState: 'e2e/.auth/session.json',
@@ -48,7 +64,30 @@ export default defineConfig({
       dependencies: ['setup'],
     },
 
-    // ── 3. Unauthed / onboarding flows (no saved session) ───────────────────
+    // ── 3. Character stage against this checkout (mocked auth, no deployed UI) ─
+    {
+      name: 'character-stage',
+      testMatch: '**/character-stage.spec.ts',
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: 'http://127.0.0.1:4200',
+        storageState: { cookies: [], origins: [] },
+      },
+    },
+
+    // Phone-width check-in. Runs only when PLAYWRIGHT_MOCK_API=1 so CI
+    // against the deployed app cannot write a real check-in.
+    {
+      name: 'training-checkin-phone',
+      testMatch: '**/training-checkin.spec.ts',
+      use: {
+        ...devices['Pixel 5'],
+        viewport: { width: 390, height: 844 },
+        storageState: { cookies: [], origins: [] },
+      },
+    },
+
+    // ── 4. Unauthed / onboarding flows (no saved session) ───────────────────
     {
       name: 'chromium-onboarding',
       testMatch: ['**/onboarding.spec.ts', '**/auth.spec.ts', '**/demo.spec.ts'],

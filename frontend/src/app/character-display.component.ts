@@ -2,6 +2,8 @@ import { Component, OnInit, OnDestroy, ViewChild, ElementRef, AfterViewInit, Inp
 import { CommonModule } from '@angular/common';
 import { Subscription } from 'rxjs';
 import { ThreeCharacterService, ActivityAnimation } from './three-character.service';
+import { GearService } from './gear.service';
+import { GEAR_SLOT_LABEL, GEAR_SLOTS, GearSlot } from './gear-manifest';
 import { ActionTrackerService, ActiveAction } from './action-tracker.service';
 import { ActionTrackerComponent } from './action-tracker.component';
 import { BodyStatusService } from './body-status.service';
@@ -13,8 +15,9 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
   standalone: true,
   imports: [CommonModule, ActionTrackerComponent, BodyStatusModalComponent],
   template: `
-    <div class="character-container">
-      <canvas #canvas class="character-canvas"
+    <div class="character-shell">
+      <div class="character-viewport">
+      <canvas #canvas class="character-canvas" data-testid="character-canvas"
         aria-label="Character model. Tap a body region to log a condition. Drag to orbit."
         (pointerdown)="onCanvasPointerDown($event)"
         (pointermove)="onCanvasPointerMove($event)"
@@ -28,18 +31,6 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
         (actionFailed)="handleActionFailed()"
         (actionCancelled)="handleActionCancelled()">
       </app-action-tracker>
-      
-      <div class="character-info">
-        <h2>{{ characterName }}</h2>
-        <div class="level-badge">Level {{ characterLevel }}</div>
-        
-        <div class="xp-bar-container">
-          <div class="xp-bar">
-            <div class="xp-fill" [style.width.%]="xpPercentage"></div>
-          </div>
-          <div class="xp-text">{{ currentXP }} / {{ maxXP }} XP ({{ xpPercentage }}%)</div>
-        </div>
-      </div>
 
       <!-- Floating XP Text -->
       <div class="floating-texts">
@@ -70,24 +61,59 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
         </div>
       </div>
 
-      <div class="character-view-controls">
-        <button type="button" class="view-btn" (click)="zoomIn()" title="Zoom in">+</button>
-        <button type="button" class="view-btn" (click)="zoomOut()" title="Zoom out">−</button>
-        <button type="button" class="view-btn" (click)="resetCamera()" title="Reset full-body view">Reset</button>
       </div>
-      <div class="character-log-hint">Tap a body region to log · drag to orbit</div>
+
+      <div class="character-info" data-testid="character-level-card">
+        <h2>{{ characterName }}</h2>
+        <div class="level-badge">Level {{ characterLevel }}</div>
+        <div class="character-view-controls" data-testid="character-view-controls">
+          <button type="button" class="view-btn" (click)="zoomIn()" title="Zoom in">+</button>
+          <button type="button" class="view-btn" (click)="zoomOut()" title="Zoom out">−</button>
+          <button type="button" class="view-btn" (click)="resetCamera()" title="Reset full-body view" aria-label="Reset full-body view">↺</button>
+          <button type="button" class="view-btn gear-toggle" data-testid="gear-toggle"
+            [attr.aria-expanded]="gearOpen()" (click)="toggleGearPanel()" title="Show or hide armor">Gear</button>
+        </div>
+        <div class="gear-slots" *ngIf="gearOpen()" data-testid="gear-slots">
+          <label class="gear-slot" *ngFor="let slot of gearSlots">
+            <input type="checkbox"
+              [attr.data-testid]="'gear-slot-' + slot"
+              [checked]="isGearOn(slot)"
+              (change)="onGearSlot(slot, $event)">
+            {{ gearLabel(slot) }}
+          </label>
+        </div>
+        <div class="xp-bar-container">
+          <div class="xp-bar">
+            <div class="xp-fill" [style.width.%]="xpPercentage"></div>
+          </div>
+          <div class="xp-text">{{ currentXP }} / {{ maxXP }} XP ({{ xpPercentage }}%)</div>
+        </div>
+        <p class="character-log-hint">Tap a body region to log · drag to orbit</p>
+      </div>
 
       <app-body-status-modal></app-body-status-modal>
     </div>
   `,
   styles: [`
-    .character-container {
-      position: relative;
+    :host {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-height: 0;
+    }
+
+    .character-shell {
+      display: flex;
+      flex-direction: column;
       width: 100%;
-      /* Short enough that a full-body frame, including the feet, fits under the
-         status panel on a typical laptop. Taller windows get a larger view. */
-      height: clamp(340px, calc(100vh - 680px), 520px);
-      background: transparent;
+      height: 100%;
+      min-height: 0;
+    }
+
+    .character-viewport {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 0;
       overflow: hidden;
     }
 
@@ -99,42 +125,59 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
       cursor: crosshair;
     }
 
+    /* Vertical swipes scroll the page. Horizontal drags still orbit. */
+    @media (max-width: 940px) {
+      .character-canvas { touch-action: pan-y; }
+    }
+
     .character-info {
-      position: absolute;
-      top: 16px;
-      left: 16px;
-      background: rgba(6, 4, 2, 0.85);
-      padding: 14px 16px;
-      border-radius: 2px;
-      border: 1px solid var(--eso-border, rgba(155,115,38,0.50));
-      backdrop-filter: blur(10px);
+      position: relative;
+      flex: 0 0 auto;
+      width: 100%;
+      box-sizing: border-box;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 8px;
+      padding: 6px 8px 8px;
+      background: rgba(6, 4, 2, 0.92);
+      border-top: 1px solid var(--eso-border, rgba(155,115,38,0.50));
     }
 
     .character-info h2 {
-      margin: 0 0 6px 0;
-      font-size: 14px;
+      margin: 0;
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 12px;
       color: var(--eso-gold-bright, #f2c96a);
       font-weight: 700;
       font-family: 'Cinzel', serif;
-      letter-spacing: 1.5px;
+      letter-spacing: 0.6px;
     }
 
     .level-badge {
       display: inline-block;
+      flex: 0 0 auto;
       background: transparent;
       color: var(--eso-gold, #c9a84c);
       border: 1px solid var(--eso-gold-mid, #9a7830);
-      padding: 3px 10px;
+      padding: 2px 6px;
       border-radius: 2px;
       font-weight: 700;
       font-size: 10px;
       font-family: 'Cinzel', serif;
-      letter-spacing: 1px;
-      margin-bottom: 10px;
+      letter-spacing: 0.5px;
+      margin: 0;
     }
 
     .xp-bar-container {
-      width: 250px;
+      flex: 1 1 100%;
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
     }
 
     .xp-bar {
@@ -303,12 +346,11 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
     }
 
     .character-view-controls {
-      position: absolute;
-      top: 16px;
-      right: 16px;
+      position: relative;
       display: flex;
-      gap: 4px;
-      z-index: 2;
+      gap: 2px;
+      flex: 0 0 auto;
+      margin-left: auto;
     }
 
     .view-btn {
@@ -317,9 +359,11 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
       border: 1px solid var(--eso-gold-dim, #6a5020);
       font-family: 'Cinzel', serif;
       font-size: 11px;
-      letter-spacing: 0.5px;
-      min-width: 32px;
-      padding: 4px 8px;
+      letter-spacing: 0;
+      min-width: 22px;
+      height: 22px;
+      padding: 0 4px;
+      line-height: 20px;
       cursor: pointer;
     }
 
@@ -328,23 +372,50 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
       color: var(--eso-gold-bright, #f2c96a);
     }
 
+    .gear-toggle { padding: 0 5px; letter-spacing: 0.3px; }
+    .gear-toggle[aria-expanded='true'] {
+      border-color: var(--eso-gold, #c9a84c);
+      color: var(--eso-gold-bright, #f2c96a);
+    }
+
+    .gear-slots {
+      flex: 1 1 100%;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 2px 8px;
+    }
+
+    .gear-slot {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 9px;
+      font-family: 'Cinzel', serif;
+      letter-spacing: 0.2px;
+      color: var(--eso-text-dim, #a08858);
+    }
+
     .character-log-hint {
-      position: absolute;
-      left: 0;
-      right: 0;
-      bottom: 8px;
+      flex: 1 1 100%;
+      margin: 0;
       text-align: center;
-      font-size: 10px;
-      letter-spacing: 0.4px;
+      font-size: 9px;
+      letter-spacing: 0.3px;
       color: var(--eso-text-dim, #a08858);
       font-family: 'Cinzel', serif;
       pointer-events: none;
-      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
     }
 
     @keyframes body-status-pulse {
       0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
       50%      { transform: translate(-50%, -50%) scale(1.35); opacity: 0.7; }
+    }
+
+    @media (max-width: 940px) {
+      .character-log-hint { display: none; }
+      .character-info h2 { font-size: 10px; letter-spacing: 0.2px; }
+      .xp-text { display: none; }
     }
   `]
 })
@@ -362,6 +433,10 @@ export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestr
 
   @ViewChild(BodyStatusModalComponent) bodyStatusModal?: BodyStatusModalComponent;
 
+  readonly gearSlots = GEAR_SLOTS;
+  gearOpen = signal(false);
+  private destroyed = false;
+
   floatingTexts: Array<{ text: string; x: number; y: number; size: string; id: number }> = [];
   /** Signal so marker positions painted from the render loop update under zoneless change detection. */
   bodyStatusMarkers = signal<Array<{ id: string; xPct: number; yPct: number; color: string; name: string; severity: string }>>([]);
@@ -377,7 +452,9 @@ export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestr
   private activeBodyStatuses: BodyStatus[] = [];
   private bodyStatusSubscription: Subscription | null = null;
   private canvasEl: HTMLCanvasElement | null = null;
-  private pointerSession: { id: number; x: number; y: number; lastX: number; lastY: number; moved: boolean } | null = null;
+  private pointerSession: { id: number; x: number; y: number; lastX: number; lastY: number; moved: boolean; touch: boolean } | null = null;
+  /** Set when a touch turns into a page scroll, so pointerup does not log a tap. */
+  private ignoredPointerId: number | null = null;
   private readonly onCanvasWheel = (event: WheelEvent): void => {
     event.preventDefault();
     const delta = Math.max(-1, Math.min(1, event.deltaY / 100));
@@ -387,7 +464,8 @@ export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestr
   constructor(
     private threeService: ThreeCharacterService,
     private actionTracker: ActionTrackerService,
-    private bodyStatusService: BodyStatusService
+    private bodyStatusService: BodyStatusService,
+    private gearService: GearService,
   ) {}
 
   ngOnInit(): void {
@@ -421,8 +499,19 @@ export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestr
 
     const modelPath = this.getModelPathForLevel(this.characterLevel);
     const loadModel = (path: string): Promise<void> =>
-      this.threeService.loadCharacter(path).then(() => {
+      this.threeService.loadCharacter(path).then(async () => {
+        if (this.destroyed) return;
+        const root = this.threeService.getCharacterRoot();
+        if (root) {
+          try {
+            await this.gearService.mount(root, this.characterLevel);
+          } catch (error) {
+            console.warn('[Gear] Could not attach armor', error);
+          }
+        }
+        if (this.destroyed) return;
         this.modelLoaded = true;
+        canvas.setAttribute('data-model-state', 'ready');
         this.threeService.animate();
         // Replay whatever animation was requested (e.g. by clicking the ACM
         // tab) while the model was still loading, instead of dropping it and
@@ -445,7 +534,7 @@ export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestr
           console.warn(`Model not found: ${path} — falling back to paladin-novice.glb`);
           return loadModel('assets/models/paladin-novice.glb');
         }
-        console.error('ALL model loads failed. Keeping test cube visible for diagnosis.');
+        console.error('ALL model loads failed. Character stage stays empty.');
         this.threeService.animate();
         return Promise.resolve();
       });
@@ -453,6 +542,8 @@ export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestr
   }
 
   ngOnDestroy(): void {
+    this.destroyed = true;
+    this.gearService.destroy();
     this.canvasEl?.removeEventListener('wheel', this.onCanvasWheel);
     this.resizeObserver?.disconnect();
     if (this.boundRecomputeMarkers) this.threeService.offFrame(this.boundRecomputeMarkers);
@@ -504,7 +595,8 @@ export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestr
   }
 
   onCanvasPointerDown(event: PointerEvent): void {
-    if (event.button !== 0) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const touch = event.pointerType === 'touch';
     this.pointerSession = {
       id: event.pointerId,
       x: event.clientX,
@@ -512,22 +604,36 @@ export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestr
       lastX: event.clientX,
       lastY: event.clientY,
       moved: false,
+      touch,
     };
-    (event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId);
+    // Capturing a touch blocks the browser from scrolling the page.
+    if (!touch) (event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId);
   }
 
   onCanvasPointerMove(event: PointerEvent): void {
     const session = this.pointerSession;
     if (!session || event.pointerId !== session.id) return;
+    const totalX = event.clientX - session.x;
+    const totalY = event.clientY - session.y;
+    // A vertical swipe on the pinned portrait scrolls the page instead of orbiting.
+    if (session.touch && !session.moved && Math.abs(totalY) > Math.abs(totalX) && Math.abs(totalY) > 8) {
+      this.ignoredPointerId = session.id;
+      this.pointerSession = null;
+      return;
+    }
     const dx = event.clientX - session.lastX;
     const dy = event.clientY - session.lastY;
-    if (Math.hypot(event.clientX - session.x, event.clientY - session.y) > 6) session.moved = true;
+    if (Math.hypot(totalX, totalY) > 6) session.moved = true;
     if (session.moved) this.threeService.orbitBy(-dx * 0.008, dy * 0.005);
     session.lastX = event.clientX;
     session.lastY = event.clientY;
   }
 
   onCanvasPointerUp(event: PointerEvent): void {
+    if (this.ignoredPointerId === event.pointerId) {
+      this.ignoredPointerId = null;
+      return;
+    }
     const session = this.pointerSession;
     if (!session || event.pointerId !== session.id) return;
     this.pointerSession = null;
@@ -542,6 +648,23 @@ export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestr
   zoomIn(): void { this.threeService.dolly(-0.4); }
   zoomOut(): void { this.threeService.dolly(0.4); }
   resetCamera(): void { this.threeService.resetView(); }
+
+  toggleGearPanel(): void {
+    this.gearOpen.update((open) => !open);
+  }
+
+  gearLabel(slot: GearSlot): string {
+    return GEAR_SLOT_LABEL[slot];
+  }
+
+  isGearOn(slot: GearSlot): boolean {
+    return this.gearService.isEquipped(slot);
+  }
+
+  onGearSlot(slot: GearSlot, event: Event): void {
+    const checked = (event.target as HTMLInputElement).checked;
+    void this.gearService.setSlot(slot, checked, this.characterLevel);
+  }
 
   /** A click (not a drag) on the model opens the add-condition modal for that region. */
   logTappedBodyPart(event: { clientX: number; clientY: number; currentTarget: EventTarget | null }): void {

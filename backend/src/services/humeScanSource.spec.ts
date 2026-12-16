@@ -13,6 +13,7 @@ describe('Hume scan source', () => {
       measuredAt: '2026-11-09T15:00:00.000Z',
       idempotencyKey: 'scale-example-001',
       skeletalMuscleMassLb: 40,
+      leanMassLb: 120,
       bodyFatPct: 18,
       weightLb: null,
       fasted: true,
@@ -22,6 +23,7 @@ describe('Hume scan source', () => {
       appRecordId: 'scale-example-001',
       proofRef: null,
       skeletalMuscleMassLb: 40,
+      leanMassLb: 120,
       weightLb: null,
       fasted: true,
     });

@@ -41,13 +41,21 @@ function makeComponent() {
     getActiveStatuses: () => activeStatuses,
   };
 
+  const gearServiceMock = {
+    isEquipped: vi.fn().mockReturnValue(true),
+    setSlot: vi.fn().mockResolvedValue(true),
+    mount: vi.fn().mockResolvedValue(undefined),
+    destroy: vi.fn(),
+  };
+
   const component = new CharacterDisplayComponent(
     threeServiceMock as any,
     actionTrackerMock as any,
     bodyStatusServiceMock as any,
+    gearServiceMock as any,
   );
 
-  return { component, threeServiceMock, statuses$, setActive: (s: BodyStatus[]) => { activeStatuses = s; } };
+  return { component, threeServiceMock, gearServiceMock, statuses$, setActive: (s: BodyStatus[]) => { activeStatuses = s; } };
 }
 
 describe('CharacterDisplayComponent — body-status marker overlay', () => {
@@ -143,6 +151,28 @@ describe('CharacterDisplayComponent — body-status marker overlay', () => {
     expect(modal.openCreate).not.toHaveBeenCalled();
   });
 
+  it('a vertical touch drag does not orbit, so the page can scroll', () => {
+    const { component, threeServiceMock } = makeComponent();
+    const target = canvasTarget();
+    const down = { button: 0, pointerId: 4, pointerType: 'touch', clientX: 40, clientY: 80, currentTarget: target };
+    component.onCanvasPointerDown(down as any);
+    component.onCanvasPointerMove({ ...down, clientX: 44, clientY: 130 } as any);
+    component.onCanvasPointerUp({ ...down, clientX: 44, clientY: 130 } as any);
+
+    expect(threeServiceMock.orbitBy).not.toHaveBeenCalled();
+    expect(target.setPointerCapture).not.toHaveBeenCalled();
+  });
+
+  it('a horizontal touch drag still orbits', () => {
+    const { component, threeServiceMock } = makeComponent();
+    const target = canvasTarget();
+    const down = { button: 0, pointerId: 5, pointerType: 'touch', clientX: 40, clientY: 80, currentTarget: target };
+    component.onCanvasPointerDown(down as any);
+    component.onCanvasPointerMove({ ...down, clientX: 90, clientY: 86 } as any);
+
+    expect(threeServiceMock.orbitBy).toHaveBeenCalled();
+  });
+
   it('a drag orbits the camera and does not log a condition', () => {
     const { component, threeServiceMock } = makeComponent();
     const modal = { openCreate: vi.fn() };
@@ -183,7 +213,7 @@ describe('CharacterDisplayComponent — body-status marker overlay', () => {
   });
 
   it('ngOnDestroy unregisters the frame callback and unsubscribes', () => {
-    const { component, threeServiceMock } = makeComponent();
+    const { component, threeServiceMock, gearServiceMock } = makeComponent();
     (component as any).threeService.dispose = vi.fn();
     (component as any).boundRecomputeMarkers = () => {};
     component.ngOnInit();
@@ -194,6 +224,15 @@ describe('CharacterDisplayComponent — body-status marker overlay', () => {
     component.ngOnDestroy();
 
     expect(threeServiceMock.offFrame).toHaveBeenCalled();
+    expect(gearServiceMock.destroy).toHaveBeenCalled();
     expect(unsubSpy).toHaveBeenCalled();
+  });
+
+  it('the gear toggle asks the gear service to equip or unequip that slot', () => {
+    const { component, gearServiceMock } = makeComponent();
+    component.characterLevel = 12;
+    component.onGearSlot('pauldron_L', { target: { checked: false } } as unknown as Event);
+    expect(gearServiceMock.setSlot).toHaveBeenCalledWith('pauldron_L', false, 12);
+    expect(component.isGearOn('helm')).toBe(true);
   });
 });

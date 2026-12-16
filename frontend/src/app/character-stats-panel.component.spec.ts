@@ -106,6 +106,10 @@ describe('CharacterStatsPanelComponent', () => {
       bodyFatPct: 15.5,
       bodyWaterPct: 60,
       skeletalMuscleMassLb: 50.25,
+      leanMassLb: 130,
+      leanMassPct: 72,
+      fatMassLb: 28,
+      bmi: 24.2,
       weightLb: null,
       bodyCompositionGrade: 'B',
       activityGrade: 'C',
@@ -130,6 +134,12 @@ describe('CharacterStatsPanelComponent', () => {
       .toContain('15.5% · Example High');
     expect(section!.querySelector('[data-testid="composition-muscle"]')?.textContent)
       .toContain('50.25 lb');
+    expect(section!.querySelector('[data-testid="composition-lean-mass"]')?.textContent)
+      .toContain('130 lb · 72%');
+    expect(section!.querySelector('[data-testid="composition-fat-mass"]')?.textContent)
+      .toContain('28 lb');
+    expect(section!.querySelector('[data-testid="composition-bmi"]')?.textContent)
+      .toContain('24.2');
     expect(section!.querySelector('[data-testid="composition-grades"]')?.textContent)
       .toContain('Body B · Activity C · Sleep A-');
     expect(section!.querySelector('[data-testid="composition-fasted"]')?.textContent).toContain('Yes');

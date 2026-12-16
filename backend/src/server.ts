@@ -28,6 +28,7 @@ import fastingRouter from './routes/fasting.routes';
 import statusEffectsRouter from './routes/statusEffects.routes';
 import bodyStatusRouter from './routes/bodyStatus.routes';
 import bodyCompositionRouter from './routes/bodyComposition.routes';
+import clinicalObservationRouter from './routes/clinicalObservation.routes';
 import vaultRouter from './routes/vault.routes';
 import courageRouter from './routes/courage.routes';
 import consolidationRouter from './routes/consolidation.routes';
@@ -36,6 +37,7 @@ import inventoryRouter from './routes/inventory.routes';
 import treasuryRouter from './routes/treasury.routes';
 import todoistRouter from './routes/todoist.routes';
 import abstinenceRouter from './routes/abstinence.routes';
+import legalRouter from './routes/legal.routes';
 import { authMiddleware } from './middleware/auth.middleware';
 import systemRouter from './routes/system.routes';
 import trainingTemplateRouter from './routes/trainingTemplate.routes';
@@ -45,13 +47,11 @@ import { requireTier } from './middleware/requireTier.middleware';
 import { FitbitService } from './services/fitbit.service';
 import { OuraService } from './services/oura.service';
 import { GoogleHealthService } from './services/googleHealth.service';
-import { allowsGoogleHealthReads, allowsLegacyFitbitReads, fitbitDataSourceMode, legacyFitbitRetired } from './services/fitbitDataSource';
 import { getDataService } from './services/data/dataService';
 import { runDailyIncrement } from './services/abstinence.service';
-import { syncSleepDebtFromJournalSafe } from './services/sleepDebt.service';
 import { ConsolidationService } from './services/consolidation.service';
-import { chicagoDay } from './services/activityOccurredAt';
 import { CONSOLIDATION_CRON_EXPR } from './services/consolidationSchedule';
+import { runNightlyWearableSleepSync } from './services/nightlyWearableSync';
 import { schedule as cronSchedule } from 'node-cron';
 
 // Load environment variables
@@ -87,8 +87,10 @@ const io = new SocketIOServer(httpServer, {
 // Stripe webhook MUST receive raw body (before express.json)
 app.use('/api/stripe/webhook', express.raw({ type: 'application/json' }), stripeWebhookRouter);
 
-// Other middleware
-app.use(express.json());
+// Other middleware.
+// 1mb so a 500-row clinical observation import fits. The default 100kb
+// parser rejects a full portal batch.
+app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 
 // Health check endpoint (no auth required)
@@ -99,6 +101,10 @@ app.get('/health', (req, res) => {
     service: 'Archetype Engine Backend'
   });
 });
+
+// Public legal pages. This Railway service is the Express API, not the Angular
+// app, so a direct browser load of /privacy or /terms is answered here.
+app.use(legalRouter);
 
 // Auth routes (no auth required for login)
 app.use('/api/auth', authRouter);
@@ -132,6 +138,7 @@ app.use('/api/fasting', fastingRouter);
 app.use('/api/status-effects', statusEffectsRouter);
 app.use('/api/body-status', bodyStatusRouter);
 app.use('/api/body-composition', bodyCompositionRouter);
+app.use('/api/clinical-observations', clinicalObservationRouter);
 app.use('/api/vault', vaultRouter);
 app.use('/api/courage', courageRouter);
 app.use('/api/consolidation', consolidationRouter);
@@ -232,73 +239,14 @@ httpServer.listen(PORT_NUMBER, '0.0.0.0', () => {
   const fitbitCronService = new FitbitService();
 
   cronSchedule('50 23 * * *', async () => {
-    console.log('\n[CRON] ═══ Daily wearable sleep sync triggered ═══');
-    console.log(`[CRON] Time: ${new Date().toISOString()}`);
-
-    const ownerUserId = process.env.OWNER_USER_ID;
-    if (!ownerUserId) {
-      console.warn('[CRON] ⚠ OWNER_USER_ID not set — skipping journal update');
-      return;
-    }
-
-    try {
-      const db = getDataService();
-      // Oura summaries follow the Chicago civil day this cron already runs in.
-      // Readiness and activity are stored. They do not award workout XP.
-      if (ouraCron.isConfigured() && await ouraCron.hasTokens(ownerUserId)) {
-        const date = chicagoDay(new Date());
-        const result = await ouraCron.syncDay(ownerUserId, date);
-        console.log(
-          `[CRON] Oura sync status=${result.status} date=${result.date} journalUpdated=${result.journalUpdated}`,
-        );
-        return;
-      }
-
-      const today = new Date().toLocaleDateString('en-CA');
-      const cached = await db.getJournalEntry(ownerUserId, today);
-      if (cached && cached.fitbit_score && cached.fitbit_score > 0) {
-        console.log(`[CRON] ✓ Sleep already synced today (score=${cached.fitbit_score}) — skipping`);
-        return;
-      }
-
-      let score = 0;
-      let hours = 0;
-      let provider = '';
-
-      if (allowsGoogleHealthReads() && googleHealthCron.isConfigured() && await googleHealthCron.hasTokens(ownerUserId)) {
-        const sleep = await googleHealthCron.getSleepData('today', ownerUserId);
-        score = sleep.score;
-        hours = sleep.hours;
-        provider = 'google';
-      } else if (allowsLegacyFitbitReads() && fitbitCronService.isConfigured()) {
-        const sleep = await fitbitCronService.getSleepData('today', ownerUserId);
-        score = sleep.score;
-        hours = sleep.hours;
-        provider = 'fitbit';
-      } else if (legacyFitbitRetired() && fitbitDataSourceMode() !== 'google') {
-        console.warn('[CRON] Fitbit Web API shut down on 2026-10-30 — skipping legacy sync. Connect Google Health.');
-        return;
-      } else {
-        console.warn('[CRON] ⚠ No wearable configured — skipping');
-        return;
-      }
-
-      console.log(`[CRON] ✅ Fetched sleep (${provider}): score=${score} hrs=${hours}`);
-      await db.upsertJournalEntry(ownerUserId, {
-        user_id: ownerUserId,
-        entry_date: today,
-        fitbit_score: score,
-        sleep_hours: hours,
-      });
-      console.log('[CRON] ✅ Supabase journal_entries updated with sleep data');
-      await syncSleepDebtFromJournalSafe(ownerUserId);
-    } catch (err) {
-      console.error(`[CRON] ❌ Daily sync failed: ${err instanceof Error ? err.message : err}`);
-    }
-    console.log('[CRON] ═══════════════════════════════════════════\n');
+    await runNightlyWearableSleepSync({
+      oura: ouraCron,
+      googleHealth: googleHealthCron,
+      fitbit: fitbitCronService,
+    });
   }, { timezone: 'America/Chicago' });
 
-  console.log('[CRON] 📅 11:50pm America/Chicago: Oura daily summaries when connected, else Google Health / Fitbit sleep');
+  console.log('[CRON] 📅 11:50pm America/Chicago: Oura summaries and sleep/readiness XP when connected, else Google Health / Fitbit sleep');
 }
 
 {

@@ -1,0 +1,310 @@
+{
+  "schema_version": "1.0",
+  "avatar": "frontend/src/assets/models/paladin-novice.glb (Mixamo Y Bot rig, 65 mixamorig bones, Armature node scale 0.01)",
+  "path_pattern": "gear/{tier}/{slot}.glb",
+  "tiers": [
+    "leather",
+    "chain",
+    "plate"
+  ],
+  "tiers_available": [
+    "plate"
+  ],
+  "slots": [
+    "helm",
+    "pauldron_L",
+    "pauldron_R"
+  ],
+  "units": "metres (glTF, +Y up)",
+  "pieces": [
+    {
+      "slot": "helm",
+      "tier": "plate",
+      "file": "plate/helm.glb",
+      "avatar_space_file": "plate/avatar_space/helm.glb",
+      "node_name": "plate_helm",
+      "bone": {
+        "three": "mixamorigHead",
+        "blender": "mixamorig:Head"
+      },
+      "attach": "bone.add(gltf.scene) -- no extra offset",
+      "offset": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "quaternion_xyzw": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ],
+        "note": "No offset needed. The scale compensation is baked into the glb root node (see root_node_transform)."
+      },
+      "root_node_transform": {
+        "translation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation_xyzw": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          100.0,
+          100.0,
+          100.0
+        ]
+      },
+      "tris": 3742,
+      "verts": 3252,
+      "materials": [
+        {
+          "name": "Steel",
+          "baseColorFactor": [
+            0.62,
+            0.64,
+            0.68,
+            1.0
+          ],
+          "metallicFactor": 0.9,
+          "roughnessFactor": 0.35,
+          "doubleSided": true,
+          "textures": false
+        },
+        {
+          "name": "Gold",
+          "baseColorFactor": [
+            0.95,
+            0.68,
+            0.26,
+            1.0
+          ],
+          "metallicFactor": 1.0,
+          "roughnessFactor": 0.3,
+          "doubleSided": true,
+          "textures": false
+        },
+        {
+          "name": "Shadow",
+          "baseColorFactor": [
+            0.015,
+            0.015,
+            0.018,
+            1.0
+          ],
+          "metallicFactor": 0.4,
+          "roughnessFactor": 0.75,
+          "doubleSided": true,
+          "textures": false
+        }
+      ],
+      "units": "Mesh vertices are metres in the bone-aligned frame (origin = bone joint). Root node scale 100 cancels the rig's 0.01 Armature scale, so the piece renders at true size under the bone.",
+      "mesh_bounds_m": {
+        "min": [
+          -0.1159,
+          -0.083,
+          -0.1463
+        ],
+        "max": [
+          0.1159,
+          0.2687,
+          0.1964
+        ]
+      }
+    },
+    {
+      "slot": "pauldron_L",
+      "tier": "plate",
+      "file": "plate/pauldron_L.glb",
+      "avatar_space_file": "plate/avatar_space/pauldron_L.glb",
+      "node_name": "plate_pauldron_L",
+      "bone": {
+        "three": "mixamorigLeftArm",
+        "blender": "mixamorig:LeftArm"
+      },
+      "attach": "bone.add(gltf.scene) -- no extra offset",
+      "offset": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "quaternion_xyzw": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ],
+        "note": "No offset needed. The scale compensation is baked into the glb root node (see root_node_transform)."
+      },
+      "root_node_transform": {
+        "translation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation_xyzw": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          100.0,
+          100.0,
+          100.0
+        ]
+      },
+      "tris": 2558,
+      "verts": 2485,
+      "materials": [
+        {
+          "name": "Steel",
+          "baseColorFactor": [
+            0.62,
+            0.64,
+            0.68,
+            1.0
+          ],
+          "metallicFactor": 0.9,
+          "roughnessFactor": 0.35,
+          "doubleSided": true,
+          "textures": false
+        },
+        {
+          "name": "Gold",
+          "baseColorFactor": [
+            0.95,
+            0.68,
+            0.26,
+            1.0
+          ],
+          "metallicFactor": 1.0,
+          "roughnessFactor": 0.3,
+          "doubleSided": true,
+          "textures": false
+        }
+      ],
+      "units": "Mesh vertices are metres in the bone-aligned frame (origin = bone joint). Root node scale 100 cancels the rig's 0.01 Armature scale, so the piece renders at true size under the bone.",
+      "mesh_bounds_m": {
+        "min": [
+          -0.1072,
+          -0.0851,
+          -0.1231
+        ],
+        "max": [
+          0.1155,
+          0.1694,
+          0.0167
+        ]
+      }
+    },
+    {
+      "slot": "pauldron_R",
+      "tier": "plate",
+      "file": "plate/pauldron_R.glb",
+      "avatar_space_file": "plate/avatar_space/pauldron_R.glb",
+      "node_name": "plate_pauldron_R",
+      "bone": {
+        "three": "mixamorigRightArm",
+        "blender": "mixamorig:RightArm"
+      },
+      "attach": "bone.add(gltf.scene) -- no extra offset",
+      "offset": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "quaternion_xyzw": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ],
+        "note": "No offset needed. The scale compensation is baked into the glb root node (see root_node_transform)."
+      },
+      "root_node_transform": {
+        "translation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation_xyzw": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          100.0,
+          100.0,
+          100.0
+        ]
+      },
+      "tris": 2558,
+      "verts": 2485,
+      "materials": [
+        {
+          "name": "Steel",
+          "baseColorFactor": [
+            0.62,
+            0.64,
+            0.68,
+            1.0
+          ],
+          "metallicFactor": 0.9,
+          "roughnessFactor": 0.35,
+          "doubleSided": true,
+          "textures": false
+        },
+        {
+          "name": "Gold",
+          "baseColorFactor": [
+            0.95,
+            0.68,
+            0.26,
+            1.0
+          ],
+          "metallicFactor": 1.0,
+          "roughnessFactor": 0.3,
+          "doubleSided": true,
+          "textures": false
+        }
+      ],
+      "units": "Mesh vertices are metres in the bone-aligned frame (origin = bone joint). Root node scale 100 cancels the rig's 0.01 Armature scale, so the piece renders at true size under the bone.",
+      "mesh_bounds_m": {
+        "min": [
+          -0.1155,
+          -0.0851,
+          -0.1231
+        ],
+        "max": [
+          0.1072,
+          0.1694,
+          0.0167
+        ]
+      }
+    }
+  ]
+}

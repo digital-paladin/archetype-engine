@@ -4,6 +4,7 @@ import { OuraError } from '../services/ouraErrors';
 import { escapeHtml, safeFrontendUrl, signOuraState, verifyOuraState } from '../services/ouraOAuthState';
 import { ouraTokenKeyConfigured } from '../services/ouraTokenCrypto';
 import { OuraService } from '../services/oura.service';
+import { awardAfterOuraSync } from '../services/nightlyWearableSync';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { requireTier } from '../middleware/requireTier.middleware';
 import { chicagoDay } from '../services/activityOccurredAt';
@@ -132,8 +133,17 @@ router.post('/sync', authMiddleware, requireTier('paladin'), async (req: Request
     return res.status(400).json({ success: false, error: 'date must be YYYY-MM-DD' });
   }
   try {
-    const result = await ouraService.syncDay(userIdOf(req), dateStr);
-    return res.json({ success: true, provider: 'oura', ...result });
+    const userId = userIdOf(req);
+    const result = await ouraService.syncDay(userId, dateStr);
+    // syncDay itself still reports xpAwarded: 0. This is the wearable XP the sync paid.
+    const metricXp = await awardAfterOuraSync(userId, result);
+    return res.json({
+      success: true,
+      provider: 'oura',
+      ...result,
+      xpAwarded: metricXp?.totalXp ?? result.xpAwarded,
+      metricXp,
+    });
   } catch (err) {
     return sendOuraError(res, err);
   }

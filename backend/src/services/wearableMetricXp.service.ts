@@ -327,6 +327,51 @@ async function grant(
   });
 }
 
+/**
+ * One Hume scan. `seenWeeks` enforces a single payment per ISO week inside one
+ * sync batch. The dedupe key `wearable:hume-scan:YYYY-Www` is what stops a
+ * later sync, or POST /api/system/body-composition, from paying that week again.
+ *
+ * The scan is outside the 40/day passive cap (sleep, readiness adherence, and
+ * steps). passiveRoom stays null so a full passive day does not shrink the 15,
+ * and the 15 does not shrink the room left for those metrics.
+ */
+async function awardOneScan(
+  result: DailyWearableXpResult,
+  userId: string,
+  reading: HumeScanReading,
+  now: Date,
+  seenWeeks: Set<string> | null,
+): Promise<void> {
+  const preview = humeScanAward(reading);
+  const civil = scanCivilDate(reading.measuredAt);
+  if (preview.xp <= 0 || !preview.activityType) {
+    if (preview.reason) result.skipped.push({ metric: 'hume-scan', reason: preview.reason });
+    return;
+  }
+  if (!civil || !isWithinWearableBackfill(civil, now)) {
+    result.skipped.push({ metric: 'hume-scan', reason: 'outside_window' });
+    return;
+  }
+  const week = isoWeekKey(civil);
+  if (seenWeeks?.has(week)) {
+    result.skipped.push({ metric: 'hume-scan', reason: 'weekly_limit' });
+    return;
+  }
+  const before = result.awards.length;
+  await grant(result, {
+    userId,
+    date: civil,
+    metric: 'hume-scan',
+    dedupeKey: humeScanDedupeKey(week),
+    source: reading.source,
+    award: preview,
+    passiveRoom: null,
+  });
+  const line = result.awards[result.awards.length - 1];
+  if (seenWeeks && result.awards.length > before && (line.xp > 0 || line.replay)) seenWeeks.add(week);
+}
+
 async function awardScans(
   result: DailyWearableXpResult,
   userId: string,
@@ -336,33 +381,7 @@ async function awardScans(
   const ordered = [...scans].sort((a, b) => a.measuredAt.localeCompare(b.measuredAt));
   const seenWeeks = new Set<string>();
   for (const reading of ordered) {
-    const preview = humeScanAward(reading);
-    const civil = scanCivilDate(reading.measuredAt);
-    if (preview.xp <= 0 || !preview.activityType) {
-      if (preview.reason) result.skipped.push({ metric: 'hume-scan', reason: preview.reason });
-      continue;
-    }
-    if (!civil || !isWithinWearableBackfill(civil, now)) {
-      result.skipped.push({ metric: 'hume-scan', reason: 'outside_window' });
-      continue;
-    }
-    const week = isoWeekKey(civil);
-    if (seenWeeks.has(week)) {
-      result.skipped.push({ metric: 'hume-scan', reason: 'weekly_limit' });
-      continue;
-    }
-    const before = result.awards.length;
-    await grant(result, {
-      userId,
-      date: civil,
-      metric: 'hume-scan',
-      dedupeKey: humeScanDedupeKey(week),
-      source: reading.source,
-      award: preview,
-      passiveRoom: null,
-    });
-    const line = result.awards[result.awards.length - 1];
-    if (result.awards.length > before && (line.xp > 0 || line.replay)) seenWeeks.add(week);
+    await awardOneScan(result, userId, reading, now, seenWeeks);
   }
 
   const trend = humeTrendAward(scans, now);
@@ -427,18 +446,31 @@ export async function awardDailyWearableMetrics(
 
   const steps = stepsAward(input.steps ?? 0, input.stepsSource);
 
-  const alreadyPassive = await getWearableXpAwardStore().passiveXpOnDate(input.userId, input.date);
+  const awardStore = getWearableXpAwardStore();
+  const sleepKey = sleepDedupeKey(input.date);
+  const adherenceKey = readinessAdherenceDedupeKey(input.date);
+  const stepsKey = stepsDedupeKey(input.date);
+  const [alreadyPassive, sleepPaid, adherencePaid, stepsPaid] = await Promise.all([
+    awardStore.passiveXpOnDate(input.userId, input.date),
+    awardStore.findByKey(input.userId, sleepKey),
+    awardStore.findByKey(input.userId, adherenceKey),
+    awardStore.findByKey(input.userId, stepsKey),
+  ]);
+  // Stored rows are already inside alreadyPassive. A replayed proposal must
+  // not spend the remaining 40 again, or a later step sync would be capped
+  // out of XP that still fits.
   const [sleepClamped, adherenceClamped, stepsClamped] = clampPassiveAwards(
     [
-      { metric: 'sleep', xp: sleep.xp },
-      { metric: 'readiness-adherence', xp: adherence.xp },
-      { metric: 'steps', xp: steps.xp },
+      { metric: 'sleep', xp: sleepPaid ? 0 : sleep.xp },
+      { metric: 'readiness-adherence', xp: adherencePaid ? 0 : adherence.xp },
+      { metric: 'steps', xp: stepsPaid ? 0 : steps.xp },
     ],
     alreadyPassive,
   );
   const room = { value: Math.max(0, WEARABLE_XP_RULES.passiveDailyCap - alreadyPassive) };
 
-  const capped = (original: MetricAward, xp: number): MetricAward => {
+  const capped = (original: MetricAward, xp: number, alreadyPaid: boolean): MetricAward => {
+    if (alreadyPaid) return original;
     if (original.xp > 0 && xp <= 0) {
       return { ...original, xp: 0, activityType: null, reason: 'passive_cap' };
     }
@@ -449,27 +481,27 @@ export async function awardDailyWearableMetrics(
     userId: input.userId,
     date: input.date,
     metric: 'sleep',
-    dedupeKey: sleepDedupeKey(input.date),
+    dedupeKey: sleepKey,
     source: choice.source ?? 'none',
-    award: capped(sleep, sleepClamped.xp),
+    award: capped(sleep, sleepClamped.xp, sleepPaid != null),
     passiveRoom: room,
   });
   await grant(result, {
     userId: input.userId,
     date: input.date,
     metric: 'readiness-adherence',
-    dedupeKey: readinessAdherenceDedupeKey(input.date),
+    dedupeKey: adherenceKey,
     source: 'oura',
-    award: capped(adherence, adherenceClamped.xp),
+    award: capped(adherence, adherenceClamped.xp, adherencePaid != null),
     passiveRoom: room,
   });
   await grant(result, {
     userId: input.userId,
     date: input.date,
     metric: 'steps',
-    dedupeKey: stepsDedupeKey(input.date),
+    dedupeKey: stepsKey,
     source: (input.stepsSource ?? 'none').trim().toLowerCase() || 'none',
-    award: capped(steps, stepsClamped.xp),
+    award: capped(steps, stepsClamped.xp, stepsPaid != null),
     passiveRoom: room,
   });
 
@@ -482,4 +514,84 @@ export async function awardDailyWearableMetrics(
     .filter(line => line.metric === 'sleep' || line.metric === 'readiness-adherence' || line.metric === 'steps')
     .reduce((sum, line) => sum + line.xp, 0);
   return result;
+}
+
+export interface PostedHumeScanXp {
+  metric: 'hume-scan';
+  /** XP this call newly wrote. A replay is 0. */
+  xp: number;
+  replay: boolean;
+  reason: string | null;
+  dedupeKey: string | null;
+  activityType: string | null;
+  className: string | null;
+  awardDate: string | null;
+  /** Stored amount when this week was already paid. */
+  previouslyAwarded: number | null;
+  /**
+   * The weekly scan is outside the 40/day passive cap, same as the sync path.
+   * It does not consume room that sleep, readiness adherence, or steps use.
+   */
+  countsTowardPassiveCap: false;
+}
+
+let awardNow: () => Date = () => new Date();
+
+/** Test seam. Production uses the wall clock. */
+export function setWearableAwardNow(next: (() => Date) | null): void {
+  awardNow = next ?? (() => new Date());
+}
+
+function emptyScanXp(reason: string | null): PostedHumeScanXp {
+  return {
+    metric: 'hume-scan',
+    xp: 0,
+    replay: false,
+    reason,
+    dedupeKey: null,
+    activityType: null,
+    className: null,
+    awardDate: null,
+    previouslyAwarded: null,
+    countsTowardPassiveCap: false,
+  };
+}
+
+/**
+ * Pay the existing +15 Recovery scan for one stored reading.
+ * Same window, same weekly dedupe key, and the same passive-cap exemption as
+ * awardDailyWearableMetrics. Does not pay the monthly trend and does not pay
+ * for steps, sleep, or heart rate.
+ */
+export async function awardPostedHumeScan(
+  userId: string,
+  reading: HumeScanReading,
+  now: Date = awardNow(),
+): Promise<PostedHumeScanXp> {
+  const civil = scanCivilDate(reading.measuredAt);
+  const result = emptyResult(civil ?? 'unknown');
+  await awardOneScan(result, userId, reading, now, null);
+  const line = result.awards.find(award => award.metric === 'hume-scan');
+  const skip = result.skipped.find(item => item.metric === 'hume-scan');
+  if (!line) return { ...emptyScanXp(skip?.reason ?? 'no_award'), awardDate: civil };
+
+  let previouslyAwarded: number | null = null;
+  if (line.replay) {
+    const existing = await getWearableXpAwardStore().findByKey(userId, line.dedupeKey);
+    previouslyAwarded = existing?.xpAwarded ?? null;
+  }
+  return {
+    metric: 'hume-scan',
+    xp: line.xp,
+    replay: line.replay,
+    reason: line.replay ? 'duplicate' : null,
+    dedupeKey: line.dedupeKey,
+    activityType: line.activityType,
+    className: line.activityType
+      ? toCanonicalClassName(calc.getCategoryFromActivity(line.activityType))
+      : null,
+    awardDate: civil,
+    previouslyAwarded,
+    countsTowardPassiveCap: false,
+  };
 }

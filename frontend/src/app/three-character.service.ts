@@ -1,7 +1,10 @@
 import { Injectable } from '@angular/core';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { BodyPart } from './body-status.interface';
+import { drivesFullBody, selectExternalClip, selectIdleWithFallback, pickRichestClip } from './animation-clips';
+import { normalizeCharacterHeight } from './character-bounds';
 
 export interface ActivityAnimation {
   type: 'prayer' | 'workout' | 'coding' | 'redteam' | 'artist' | 'fasting' | 'hydration' | 'protein' | 'levelup' | 'combat';
@@ -34,6 +37,13 @@ const ORBIT_RADIUS_MIN = 1.6;
 const ORBIT_RADIUS_MAX = 7.5;
 const ORBIT_POLAR_MIN = 0.35;
 const ORBIT_POLAR_MAX = 1.75;
+/** Phone DPR of 3 paints 9× the pixels of a CSS pixel. 2 is enough for a sharp model. */
+export const MAX_PIXEL_RATIO = 2;
+
+export function cappedPixelRatio(devicePixelRatio: number | undefined): number {
+  const dpr = devicePixelRatio && devicePixelRatio > 0 ? devicePixelRatio : 1;
+  return Math.min(dpr, MAX_PIXEL_RATIO);
+}
 export const BODY_PART_BONE_MAP: Record<BodyPart, BodyPartBoneAnchor> = {
   head:             { bone: 'Head',        anchor: 'joint' },
   neck:             { bone: 'Neck',        anchor: 'joint' },
@@ -84,6 +94,16 @@ export class ThreeCharacterService {
   private orbitPolar = Math.PI / 2;
   private readonly raycaster = new THREE.Raycaster();
   private readonly ndcPointer = new THREE.Vector2();
+  /** True after the player orbits or zooms, so a resize does not snap the camera back. */
+  private framingLocked = false;
+  private hiddenByDocument = false;
+  private hiddenByViewport = false;
+  private disposed = false;
+  private wasPaused = false;
+  private intersectionObserver: IntersectionObserver | null = null;
+  private onVisibilityChange: (() => void) | null = null;
+  /** PMREM of RoomEnvironment. Metal gear stays flat without it. One renderer, this target. */
+  private envMap: THREE.WebGLRenderTarget | null = null;
 
   constructor() {}
 
@@ -101,8 +121,6 @@ export class ThreeCharacterService {
     // Scene setup
     this.scene = new THREE.Scene();
     this.scene.background = null; // Transparent — ESO panel background shows through
-
-    // DEBUG: Canvas dimensions
 
     // If canvas has zero size, renderer will be invisible — force minimum
     const width  = canvas.clientWidth  || 240;
@@ -123,17 +141,10 @@ export class ThreeCharacterService {
       antialias: true,
       alpha: true 
     });
-    this.renderer.setSize(width, height);
-    this.renderer.setPixelRatio(window.devicePixelRatio);
+    this.renderer.setPixelRatio(cappedPixelRatio(window.devicePixelRatio));
+    // Leave CSS width/height alone so the stage can resize with the layout.
+    this.renderer.setSize(width, height, false);
     this.renderer.shadowMap.enabled = true;
-
-    // DEBUG: Add a bright test cube so we know the renderer works regardless of model
-    const testGeo = new THREE.BoxGeometry(0.5, 0.5, 0.5);
-    const testMat = new THREE.MeshBasicMaterial({ color: 0xc9a84c, wireframe: false });
-    const testCube = new THREE.Mesh(testGeo, testMat);
-    testCube.position.set(0, 1.2, 0);
-    testCube.name = 'DEBUG_CUBE';
-    this.scene.add(testCube);
 
     // Lighting (3-point lighting for character)
     const keyLight = new THREE.DirectionalLight(0xffffff, 1.0);
@@ -152,6 +163,13 @@ export class ThreeCharacterService {
     const ambientLight = new THREE.AmbientLight(0x404040, 0.5);
     this.scene.add(ambientLight);
 
+    // Existing lights stay as they are. The env map only gives metal something to reflect.
+    try {
+      this.installRoomEnvironment();
+    } catch (error) {
+      console.warn('[3D] Environment map failed; metal will look flat.', error);
+    }
+
     // Ground plane (optional, for shadow)
     const groundGeometry = new THREE.PlaneGeometry(10, 10);
     const groundMaterial = new THREE.ShadowMaterial({ opacity: 0.3 });
@@ -161,8 +179,37 @@ export class ThreeCharacterService {
     ground.receiveShadow = true;
     this.scene.add(ground);
 
-    // Render one frame immediately so test cube appears before model loads
-    this.renderer.render(this.scene, this.camera);
+    this.hiddenByDocument = document.visibilityState === 'hidden';
+    this.bindVisibility(canvas);
+
+    // One still frame so the stage isn't blank while the GLB loads.
+    if (!this.hiddenByDocument) this.renderer.render(this.scene, this.camera);
+  }
+
+  private bindVisibility(canvas: HTMLCanvasElement): void {
+    this.unbindVisibility();
+    this.onVisibilityChange = () => {
+      this.hiddenByDocument = document.visibilityState === 'hidden';
+      this.syncPlayback();
+    };
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
+
+    if (typeof IntersectionObserver === 'undefined') return;
+    this.intersectionObserver = new IntersectionObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      this.hiddenByViewport = !entry?.isIntersecting;
+      this.syncPlayback();
+    });
+    this.intersectionObserver.observe(canvas);
+  }
+
+  private unbindVisibility(): void {
+    if (this.onVisibilityChange) {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
+      this.onVisibilityChange = null;
+    }
+    this.intersectionObserver?.disconnect();
+    this.intersectionObserver = null;
   }
 
   async loadCharacter(modelPath: string): Promise<void> {
@@ -176,17 +223,9 @@ export class ThreeCharacterService {
           this.character = gltf.scene;
           this.character.position.set(0, 0, 0);
 
-          // Auto-scale: normalize model height to 1.8 units
-          const box = new THREE.Box3().setFromObject(this.character);
-          const size = box.getSize(new THREE.Vector3());
-          if (size.y > 0.01) {
-            const scale = 1.8 / size.y;
-            this.character.scale.setScalar(scale);
-          }
-
-          // Remove debug cube
-          const debugCube = this.scene.getObjectByName('DEBUG_CUBE');
-          if (debugCube) this.scene.remove(debugCube);
+          // Auto-scale before any gear is parented, so armor cannot change the box.
+          // A stray Icosphere, if the file has one, is hidden and left out of the box.
+          normalizeCharacterHeight(this.character);
 
           this.character.traverse((node) => {
             if ((node as THREE.Mesh).isMesh) node.castShadow = true;
@@ -207,27 +246,18 @@ export class ThreeCharacterService {
           // Load external animation files
           await this.loadExternalAnimations();
 
-          // Pick animation with most tracks; tie-break by longest duration (avoids bind-pose clips)
-          let bestKey = '';
-          let bestTrackCount = 0;
-          let bestDuration = 0;
-          this.animations.forEach((action, name) => {
+          // Skip 2-frame T-poses. Then most tracks, then longest duration.
+          const candidates = [...this.animations.entries()].map(([name, action]) => {
             const clip = action.getClip();
-            const tracks = clip.tracks.length;
-            const duration = clip.duration;
-            console.log('[3D ANIM] Candidate:', name, '— tracks:', tracks, '— duration:', duration.toFixed(2) + 's');
-            if (tracks > bestTrackCount || (tracks === bestTrackCount && duration > bestDuration)) {
-              bestTrackCount = tracks;
-              bestDuration = duration;
-              bestKey = name;
-            }
+            console.log('[3D ANIM] Candidate:', name, '— tracks:', clip.tracks.length, '— duration:', clip.duration.toFixed(2) + 's');
+            return { name, tracks: clip.tracks.length, duration: clip.duration };
           });
-
-          const bestAction = bestKey ? this.animations.get(bestKey) : null;
-          if (bestAction) {
+          const best = pickRichestClip(candidates);
+          const bestAction = best ? this.animations.get(best.name) ?? null : null;
+          if (bestAction && best) {
             bestAction.reset().setLoop(THREE.LoopRepeat, Infinity).fadeIn(0.3).play();
             this.currentAnimation = bestAction;
-            console.log('[3D] Playing', bestKey, 'with', bestTrackCount, 'tracks,', bestDuration.toFixed(2) + 's');
+            console.log('[3D] Playing', best.name, 'with', best.tracks, 'tracks,', best.duration.toFixed(2) + 's');
           } else {
             console.warn('[3D] No animations found at all.');
           }
@@ -246,8 +276,16 @@ export class ThreeCharacterService {
 
   private async loadExternalAnimations(): Promise<void> {
     const loader = new GLTFLoader();
-    const animFiles: Array<{ name: string; path: string }> = [
-      { name: 'idle',       path: 'assets/animations/idle.glb' },
+    const animFiles: Array<{ name: string; path: string; fallbacks?: string[] }> = [
+      {
+        name: 'idle',
+        path: 'assets/animations/idle.glb',
+        fallbacks: [
+          'assets/animations/idle-2.glb',
+          'assets/animations/idle-3.glb',
+          'assets/animations/idle-4.glb',
+        ],
+      },
       { name: 'Praying',    path: 'assets/animations/prayer.glb' },
       { name: 'sword-idle', path: 'assets/animations/sword-idle.glb' },
       { name: 'combat',     path: 'assets/animations/combat.glb' },
@@ -261,43 +299,78 @@ export class ThreeCharacterService {
 
     for (const entry of animFiles) {
       try {
-        const gltf = await new Promise<any>((res, rej) =>
-          loader.load(entry.path, res, undefined, rej)
-        );
-        if (gltf.animations.length > 0) {
-          const clip = gltf.animations[0];
-          // Log raw track names so we can diagnose bone name format
-          const rawTracks = clip.tracks.slice(0, 3).map((t: THREE.KeyframeTrack) => t.name);
-          console.log('[3D ANIM] Raw track names for', entry.name, ':', rawTracks);
-
-          // Remap bone names: AnyConv FBX→GLB uses bare names like "Hips"
-          // Mixamo GLB uses "mixamorigHips" — remap to match character skeleton
-          const remappedClip = this.remapMixamoBoneNames(clip, charBones);
-
-          remappedClip.name = entry.name;
-          const action = this.mixer.clipAction(remappedClip);
-          this.animations.set(entry.name, action);
-          console.log('[3D ANIM] Loaded animation:', entry.name, '— duration:', remappedClip.duration.toFixed(2), 's, tracks:', remappedClip.tracks.length);
-
-          // Post-remap verification: check how many tracks actually resolve against character
-          const unresolvedTracks = remappedClip.tracks.filter(t => {
-            const dot = t.name.indexOf('.');
-            const bn = dot > -1 ? t.name.substring(0, dot) : t.name;
-            return !this.character.getObjectByName(bn);
-          });
-          if (unresolvedTracks.length === 0) {
-            console.log(`[3D ANIM] ✅ All ${remappedClip.tracks.length} tracks resolved for "${entry.name}"`);
-          } else {
-            console.warn(`[3D ANIM] ⚠️ ${unresolvedTracks.length}/${remappedClip.tracks.length} UNRESOLVED tracks in "${entry.name}" — sample:`,
-              unresolvedTracks.slice(0, 4).map(t => t.name));
+        const clips = await this.readAnimationClips(loader, entry.path);
+        let selected = entry.name === 'idle'
+          ? selectIdleWithFallback(clips, [])
+          : selectExternalClip(entry.name, clips);
+        if (entry.name === 'idle' && (!selected || !drivesFullBody(selected))) {
+          const fallbackSets: THREE.AnimationClip[][] = [];
+          for (const fallbackPath of entry.fallbacks ?? []) {
+            try {
+              fallbackSets.push(await this.readAnimationClips(loader, fallbackPath));
+            } catch (error) {
+              console.warn('[3D ANIM] Could not load animation:', fallbackPath, error);
+            }
           }
+          selected = selectIdleWithFallback([], fallbackSets);
+        }
+        if (!selected) {
+          console.warn('[3D ANIM] No usable clip in:', entry.path);
+          continue;
+        }
+        const rawTracks = selected.tracks.slice(0, 3).map((track) => track.name);
+        console.log('[3D ANIM] Selected', entry.name, selected.name || '(unnamed)', '— sample:', rawTracks);
+
+        // Remap bone names: AnyConv FBX→GLB uses bare names like "Hips"
+        // Mixamo GLB uses "mixamorigHips" — remap to match character skeleton
+        const remappedClip = this.remapMixamoBoneNames(selected, charBones);
+
+        remappedClip.name = entry.name;
+        const action = this.mixer.clipAction(remappedClip);
+        this.animations.set(entry.name, action);
+        console.log('[3D ANIM] Loaded animation:', entry.name, '— duration:', remappedClip.duration.toFixed(2), 's, tracks:', remappedClip.tracks.length);
+
+        // Post-remap verification: check how many tracks actually resolve against character
+        const unresolvedTracks = remappedClip.tracks.filter(t => {
+          const dot = t.name.indexOf('.');
+          const bn = dot > -1 ? t.name.substring(0, dot) : t.name;
+          return !this.character.getObjectByName(bn);
+        });
+        if (unresolvedTracks.length === 0) {
+          console.log(`[3D ANIM] ✅ All ${remappedClip.tracks.length} tracks resolved for "${entry.name}"`);
         } else {
-          console.warn('[3D ANIM] No animation clips in:', entry.path);
+          console.warn(`[3D ANIM] ⚠️ ${unresolvedTracks.length}/${remappedClip.tracks.length} UNRESOLVED tracks in "${entry.name}" — sample:`,
+            unresolvedTracks.slice(0, 4).map(t => t.name));
         }
       } catch (e) {
         console.warn('[3D ANIM] Could not load animation:', entry.path, e);
       }
     }
+  }
+
+  private readAnimationClips(loader: GLTFLoader, path: string): Promise<THREE.AnimationClip[]> {
+    return new Promise((resolve, reject) => {
+      loader.load(path, (gltf) => resolve(gltf.animations ?? []), undefined, reject);
+    });
+  }
+
+  /** One WebGLRenderer, created in initScene. The env map is a target on that renderer. */
+  private installRoomEnvironment(): void {
+    if (!this.renderer || !this.scene) return;
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const room = new RoomEnvironment();
+    try {
+      this.envMap = pmrem.fromScene(room, 0.04);
+      this.scene.environment = this.envMap.texture;
+    } finally {
+      room.dispose();
+      pmrem.dispose();
+    }
+  }
+
+  /** Root of the loaded avatar, after the height normalize. Gear parents to its bones. */
+  getCharacterRoot(): THREE.Object3D | null {
+    return this.character ?? null;
   }
 
   private remapMixamoBoneNames(clip: THREE.AnimationClip, charBones: string[]): THREE.AnimationClip {
@@ -681,16 +754,55 @@ export class ThreeCharacterService {
     orbit();
   }
 
+  /**
+   * Starts the render loop. A second call while a frame is already queued does
+   * nothing, so a model retry cannot spin a second requestAnimationFrame chain.
+   */
   animate(): void {
-    this.animationFrameId = requestAnimationFrame(() => this.animate());
+    this.queueFrame();
+  }
+
+  private get renderSuspended(): boolean {
+    return this.disposed || this.hiddenByDocument || this.hiddenByViewport;
+  }
+
+  private queueFrame(): void {
+    if (this.animationFrameId !== null || this.renderSuspended || !this.renderer) return;
+    this.animationFrameId = requestAnimationFrame(() => this.onAnimationFrame());
+  }
+
+  private onAnimationFrame(): void {
+    this.animationFrameId = null;
+    if (this.renderSuspended || !this.renderer || !this.scene || !this.camera) return;
 
     const delta = this.clock.getDelta();
-    if (this.mixer) {
-      this.mixer.update(delta);
-    }
-
+    if (this.mixer) this.mixer.update(delta);
     this.renderer.render(this.scene, this.camera);
-    this.frameCallbacks.forEach(cb => cb());
+    const callbacks = this.frameCallbacks.slice();
+    for (const cb of callbacks) cb();
+    this.queueFrame();
+  }
+
+  private cancelFrame(): void {
+    if (this.animationFrameId !== null) {
+      cancelAnimationFrame(this.animationFrameId);
+      this.animationFrameId = null;
+    }
+  }
+
+  /** Pauses while the tab is hidden or the canvas has scrolled off-screen. */
+  private syncPlayback(): void {
+    if (this.disposed) return;
+    if (this.renderSuspended) {
+      this.cancelFrame();
+      this.wasPaused = true;
+      return;
+    }
+    if (this.wasPaused) {
+      this.clock.getDelta();
+      this.wasPaused = false;
+    }
+    this.queueFrame();
   }
 
   /**
@@ -773,17 +885,42 @@ export class ThreeCharacterService {
    */
   resetView(): void {
     if (!this.camera) return;
-    // Aimed a little low and pulled back so feet sit around 70% of the frame
-    // and hands stay inside a narrow sidebar, instead of an upper-body shot.
-    this.orbitTarget.set(0, 0.7, 0);
-    this.camera.position.set(0, 0.78, 4.4);
-    this.camera.lookAt(this.orbitTarget);
-    this.syncOrbitFromCamera();
+    this.framingLocked = false;
+    this.applyDefaultFraming();
+  }
+
+  /**
+   * Full-body frame for the current aspect. Vertical FOV is fixed, so a wide
+   * pane can move closer until the body fills the height. A narrow pane stays
+   * pulled back so the hands remain inside the frame.
+   */
+  private applyDefaultFraming(): void {
+    if (!this.camera) return;
+    const aspect = Number.isFinite(this.camera.aspect) && this.camera.aspect > 0
+      ? this.camera.aspect
+      : 0.6;
+    const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
+    // The name plate sits under the canvas, so the body can fill the frame.
+    const radiusForHeight = (1.8 / 0.78) / (2 * tan);
+    // Keep the hands inside a narrow rail without pulling the body into a speck.
+    const radiusForWidth = 0.62 / (tan * Math.max(aspect, 0.28));
+    const radius = THREE.MathUtils.clamp(
+      Math.max(radiusForHeight, radiusForWidth),
+      ORBIT_RADIUS_MIN,
+      ORBIT_RADIUS_MAX,
+    );
+    this.orbitTarget.set(0, 0.9, 0);
+    this.orbitRadius = radius;
+    this.orbitAzimuth = 0;
+    const lift = 0.06;
+    this.orbitPolar = Math.acos(THREE.MathUtils.clamp(lift / radius, -1, 1));
+    this.applyOrbit();
   }
 
   /** Drag-to-orbit. Angles are radians; polar is clamped so the camera stays above the floor. */
   orbitBy(deltaAzimuth: number, deltaPolar: number): void {
     if (!this.camera) return;
+    this.framingLocked = true;
     this.orbitAzimuth += deltaAzimuth;
     this.orbitPolar = THREE.MathUtils.clamp(this.orbitPolar + deltaPolar, ORBIT_POLAR_MIN, ORBIT_POLAR_MAX);
     this.applyOrbit();
@@ -792,6 +929,7 @@ export class ThreeCharacterService {
   /** Scroll / button zoom. Positive delta pulls the camera back. */
   dolly(deltaRadius: number): void {
     if (!this.camera) return;
+    this.framingLocked = true;
     this.orbitRadius = THREE.MathUtils.clamp(this.orbitRadius + deltaRadius, ORBIT_RADIUS_MIN, ORBIT_RADIUS_MAX);
     this.applyOrbit();
   }
@@ -879,18 +1017,24 @@ export class ThreeCharacterService {
   }
 
   onWindowResize(width: number, height: number): void {
+    if (!this.camera || !this.renderer || width <= 0 || height <= 0) return;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(width, height);
+    this.renderer.setSize(width, height, false);
+    if (!this.framingLocked) this.applyDefaultFraming();
   }
 
   dispose(): void {
-    if (this.animationFrameId !== null) {
-      cancelAnimationFrame(this.animationFrameId);
-    }
+    this.disposed = true;
+    this.cancelFrame();
+    this.unbindVisibility();
     this.frameCallbacks = [];
-    this.renderer.dispose();
-    this.scene.clear();
+    this.envMap?.dispose();
+    this.envMap = null;
+    if (this.scene) this.scene.environment = null;
+    this.renderer?.dispose();
+    this.scene?.clear();
+    this.animationFrameId = null;
     console.log('[Three.js] Service disposed');
   }
 

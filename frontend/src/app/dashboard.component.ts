@@ -49,6 +49,8 @@ import { SystemQuestService } from './system-quest.service';
 import { formatXpToNextLevel } from './quest-progress';
 import { ObjectivesTrackerComponent } from './objectives-tracker.component';
 import { TrainingLogPanelComponent } from './training-log-panel.component';
+import { TrainingCheckinComponent } from './training-checkin.component';
+import { QuickSlotsComponent } from './quick-slots.component';
 
 type PanelId = 'character' | 'skills' | 'health' | 'xp' | 'consumables' | 'sleep' | 'acm' | 'nutrition' | 'quests' | 'system' | 'quest-lines' | 'analytics' | 'buffs' | 'vault' | 'courage' | 'rewards' | 'treasury' | 'inventory' | 'crafting' | 'todoist' | 'billing' | 'integrations';
 
@@ -78,7 +80,7 @@ const NAV_TABS: { id: PanelId; icon: string; label: string }[] = [
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, QuickLogComponent, CharacterDisplayComponent, BodyDiagramComponent, XpCalculatorComponent, ConsumablesComponent, AbilityHotbarComponent, ActivitySessionPanelComponent, SleepPanelComponent, FoodLogPanelComponent, ActivityFeedComponent, AcmPanelComponent, QuestsPanelComponent, SkillsPanelComponent, LootDropOverlayComponent, CharacterStatsPanelComponent, ProgressionAnalyticsComponent, CollectionsPanelComponent, StatusEffectsPanelComponent, VaultPanelComponent, CouragePanelComponent, RewardsCatalogPanelComponent, TreasuryPanelComponent, QuestLinesPanelComponent, InventoryComponent, CraftingStationComponent, TodoistPanelComponent, BillingPanelComponent, IntegrationsPanelComponent, SystemWindowComponent, SystemNoticeComponent, ObjectivesTrackerComponent, TrainingLogPanelComponent],
+  imports: [CommonModule, QuickLogComponent, CharacterDisplayComponent, BodyDiagramComponent, XpCalculatorComponent, ConsumablesComponent, AbilityHotbarComponent, ActivitySessionPanelComponent, SleepPanelComponent, FoodLogPanelComponent, ActivityFeedComponent, AcmPanelComponent, QuestsPanelComponent, SkillsPanelComponent, LootDropOverlayComponent, CharacterStatsPanelComponent, ProgressionAnalyticsComponent, CollectionsPanelComponent, StatusEffectsPanelComponent, VaultPanelComponent, CouragePanelComponent, RewardsCatalogPanelComponent, TreasuryPanelComponent, QuestLinesPanelComponent, InventoryComponent, CraftingStationComponent, TodoistPanelComponent, BillingPanelComponent, IntegrationsPanelComponent, SystemWindowComponent, SystemNoticeComponent, ObjectivesTrackerComponent, TrainingLogPanelComponent, TrainingCheckinComponent, QuickSlotsComponent],
   template: `
     <div class="eso-game-frame">
 
@@ -120,15 +122,29 @@ const NAV_TABS: { id: PanelId; icon: string; label: string }[] = [
       <!-- ══ Two-Column Main Layout ══ -->
       <main class="eso-main-layout">
 
-        <!-- Left Column: Status + Character -->
+        <!-- Left side is only the character. One canvas, never *ngIf'd away. -->
         <aside class="eso-left-column">
+          <section class="eso-char-stage" data-testid="character-stage">
+            <app-character-display
+                [characterLevel]="overallLevelInfo()?.level ?? 32"
+                [characterName]="'Your Archetype'"
+                [currentXP]="daysElapsed()"
+                [maxXP]="365"
+                [xpPercentage]="levelPct()"
+                (bodyStatusMarkerClicked)="onBodyStatusMarkerClicked($event)">
+            </app-character-display>
+          </section>
+        </aside>
 
+        <!-- Right: context strip + the tab that is currently open -->
+        <div class="eso-panel-area">
+
+          <div class="eso-context-strip">
           <app-objectives-tracker
             [food]="foodData()"
             [vitals]="vitalsData()">
           </app-objectives-tracker>
 
-          <div class="eso-left-scroll">
           <!-- Vitality / Status Panel -->
           <section class="eso-panel eso-status-panel">
             <h3 class="eso-panel-title">Status</h3>
@@ -281,28 +297,10 @@ const NAV_TABS: { id: PanelId; icon: string; label: string }[] = [
             </div>
           </section>
 
-          <!-- 3D Character Display -->
-          <section class="eso-panel eso-char-panel">
-            <h3 class="eso-panel-title">Character</h3>
-            <app-character-display
-                [characterLevel]="overallLevelInfo()?.level ?? 32"
-                [characterName]="'Your Archetype'"
-                [currentXP]="daysElapsed()"
-                [maxXP]="365"
-                [xpPercentage]="levelPct()"
-                (bodyStatusMarkerClicked)="onBodyStatusMarkerClicked($event)">
-            </app-character-display>
-          </section>
-          
-          <section class="eso-panel">
+          <section class="eso-panel eso-buffs-panel">
             <app-status-effects-panel [compact]="true"></app-status-effects-panel>
           </section>
           </div>
-
-        </aside>
-
-        <!-- Right: Panel Content Area (switches by activePanel) -->
-        <div class="eso-panel-area">
 
           <!-- ── Character Panel (default) ── -->
           <ng-container *ngIf="activePanel() === 'character'">
@@ -396,6 +394,7 @@ const NAV_TABS: { id: PanelId; icon: string; label: string }[] = [
 
           <!-- ── Health Panel ── -->
           <ng-container *ngIf="activePanel() === 'health'">
+            <app-training-checkin></app-training-checkin>
             <section class="eso-panel">
               <app-training-log-panel></app-training-log-panel>
             </section>
@@ -433,6 +432,7 @@ const NAV_TABS: { id: PanelId; icon: string; label: string }[] = [
 
           <!-- ── Nutrition Panel ── -->
           <ng-container *ngIf="activePanel() === 'nutrition'">
+            <app-quick-slots></app-quick-slots>
             <app-food-log-panel [food]="foodData()" [vitals]="vitalsData()"></app-food-log-panel>
           </ng-container>
 
