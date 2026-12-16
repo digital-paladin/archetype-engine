@@ -104,6 +104,8 @@ export class ThreeCharacterService {
   private onVisibilityChange: (() => void) | null = null;
   /** PMREM of RoomEnvironment. Metal gear stays flat without it. One renderer, this target. */
   private envMap: THREE.WebGLRenderTarget | null = null;
+  /** Runs after the mixer and before the draw, so a grip can override the clip. */
+  private poseAdjusters: Array<() => void> = [];
 
   constructor() {}
 
@@ -115,6 +117,35 @@ export class ThreeCharacterService {
   /** Unregisters a callback previously passed to onFrame(). */
   offFrame(cb: () => void): void {
     this.frameCallbacks = this.frameCallbacks.filter(c => c !== cb);
+  }
+
+  /**
+   * Invoked after AnimationMixer.update and before the single renderer draws.
+   * Returns a remover. Used for the sword fist, which has to win over the clip.
+   */
+  addPoseAdjuster(fn: () => void): () => void {
+    this.poseAdjusters.push(fn);
+    return () => {
+      this.poseAdjusters = this.poseAdjusters.filter((item) => item !== fn);
+    };
+  }
+
+  applyPoseAdjusters(): void {
+    for (const fn of this.poseAdjusters) {
+      try {
+        fn();
+      } catch (error) {
+        console.warn('[3D] Pose adjuster failed', error);
+      }
+    }
+  }
+
+  getPlayingClipName(): string {
+    return this.currentAnimation?.getClip().name ?? '';
+  }
+
+  getPlayingClipTime(): number {
+    return this.currentAnimation?.time ?? 0;
   }
 
   initScene(canvas: HTMLCanvasElement): void {
@@ -777,6 +808,7 @@ export class ThreeCharacterService {
 
     const delta = this.clock.getDelta();
     if (this.mixer) this.mixer.update(delta);
+    this.applyPoseAdjusters();
     this.renderer.render(this.scene, this.camera);
     const callbacks = this.frameCallbacks.slice();
     for (const cb of callbacks) cb();
@@ -1029,6 +1061,7 @@ export class ThreeCharacterService {
     this.cancelFrame();
     this.unbindVisibility();
     this.frameCallbacks = [];
+    this.poseAdjusters = [];
     this.envMap?.dispose();
     this.envMap = null;
     if (this.scene) this.scene.environment = null;

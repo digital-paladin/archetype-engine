@@ -1,4 +1,12 @@
-# Archetype-engine avatar armor, deliverable 1: PLATE tier (helm and pauldrons)
+# Archetype-engine avatar armor, plate tier
+
+The plate set is 24 slots: the armor, a cape, a sword, and a shield. `manifest.json` is schema 1.1, which still accepts the 1.0 fields. Rigid pieces (helm, pauldrons, rerebraces, couters, vambraces, cuisses, greaves, sword, shield) attach with `bone.add(gltf.scene)` and no offset. Do not reset the root scale of 100. Skinned pieces (cuirass, fauld and tassets, gauntlets, poleyns, sabatons, cape) are moved next to `Beta_Surface` and rebound with `mesh.bind(body.skeleton, body.bindMatrix)`. Their own bones are not added to the scene. GLBs are fetched per slot from `assets/gear/plate/` and are not imported into the JS bundle.
+
+While the sword is equipped and the combat clip is playing, the right-hand fingers are posed to the idle fist after the mixer update. Around combat t = 5.52 s the sword yaws +18° in the hand so the blade leaves the head. It still passes about 1–2 cm from the helm shell there, because the hand is against the visor. The prayer kneel still drives the sword into the leg.
+
+Helm and pauldron bytes are the deliverable-1 files. A later export renamed the mesh nodes with a `.001` suffix and reordered an index buffer; vertex positions match.
+
+## Deliverable 1: helm and pauldrons
 
 These are rigid, bone-attached gear pieces for `frontend/src/assets/models/paladin-novice.glb`, a Mixamo Y Bot rig with 65 `mixamorig` bones and an Armature node scale of 0.01.
 - Style: ornate paladin. Steel plate with gold trim, a sun on the brow and a cross on the faceplate, all modelled as relief geometry with no textures.

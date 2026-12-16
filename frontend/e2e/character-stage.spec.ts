@@ -143,9 +143,41 @@ for (const viewport of VIEWPORTS) {
       }
 
       await toggle.click();
+      await expect(page.locator('[data-testid="gear-group-armor"]')).toBeVisible();
+      await expect(page.locator('[data-testid="gear-group-weapon"]')).toBeVisible();
       await expect(page.locator('[data-testid="gear-slot-helm"]')).toBeChecked();
       await expect(page.locator('[data-testid="gear-slot-pauldron_L"]')).toBeChecked();
       await expect(page.locator('[data-testid="gear-slot-pauldron_R"]')).toBeChecked();
+      await expect(page.locator('[data-testid="gear-slot-cuirass"]')).toBeChecked();
+      await expect(page.locator('[data-testid="gear-slot-sword"]')).toBeChecked();
+      await expect(page.locator('[data-testid="gear-slot-shield"]')).toBeChecked();
+    });
+
+    test('full plate set paints in idle and combat', async ({ page }) => {
+      test.skip(viewport.width !== 473 && viewport.width !== 1280, 'reference widths only');
+      const canvas = page.locator('[data-testid="character-canvas"]');
+      await expect(canvas).toHaveAttribute('data-model-state', 'ready', { timeout: 45_000 });
+      await page.waitForTimeout(900);
+
+      const fs = await import('node:fs');
+      const path = await import('node:path');
+      const dir = fs.existsSync('/opt/cursor/artifacts')
+        ? '/opt/cursor/artifacts'
+        : path.join(process.cwd(), 'test-results', 'plate');
+      fs.mkdirSync(dir, { recursive: true });
+      const width = viewport.width === 473 ? 'phone-473' : 'desktop-1280';
+      await canvas.screenshot({ path: path.join(dir, `plate-idle-${width}.png`) });
+
+      await page.evaluate(() => {
+        window.dispatchEvent(new CustomEvent('play-animation', {
+          detail: { name: 'combat', loop: true },
+        }));
+      });
+      await page.waitForTimeout(1400);
+      await canvas.screenshot({ path: path.join(dir, `plate-combat-${width}.png`) });
+      const buffer = await canvas.evaluate((el: HTMLCanvasElement) => ({ w: el.width, h: el.height }));
+      expect(buffer.w).toBeGreaterThan(80);
+      expect(buffer.h).toBeGreaterThan(120);
     });
   });
 }
