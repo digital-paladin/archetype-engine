@@ -66,7 +66,7 @@ afterEach(() => {
 });
 
 describe('meal split', () => {
-  it('counts tapped meals, a half meal, and leaves flexible out of the share', async () => {
+  it('counts tapped meals, a half portion, and counts flexible as clean', async () => {
     const clean = await log('paul', {
       itemName: 'Chicken plate',
       calories: 500,
@@ -76,7 +76,7 @@ describe('meal split', () => {
     });
     expect(clean.status).toBe(200);
     expect(clean.body.mealQuality).toBe('clean');
-    expect(clean.body.mealWeight).toBe(1);
+    expect(clean.body.mealShare).toBe(1);
     expect(clean.body.xpApplied).toBeUndefined();
 
     const side = await log('paul', {
@@ -93,7 +93,7 @@ describe('meal split', () => {
       mealHalf: true,
       consumedAt: '2026-12-08T18:00:00.000Z',
     });
-    expect(half.body.mealWeight).toBe(0.5);
+    expect(half.body.mealShare).toBe(0.5);
 
     const rice = await log('paul', {
       itemName: 'White rice',
@@ -110,7 +110,7 @@ describe('meal split', () => {
       consumedAt: '2026-12-09T19:00:00.000Z',
     });
     expect(unmarked.body.mealQuality).toBeNull();
-    expect(unmarked.body.mealQualitySuggestion).toBe('dirty');
+    expect(unmarked.body.mealQualitySuggestion).toBeNull();
 
     const split = await request(app()).get('/api/consume/meal-split').query({ date: '2026-12-09' }).set('x-test-user', 'paul');
     expect(split.status).toBe(200);
@@ -123,10 +123,11 @@ describe('meal split', () => {
       clean: 1,
       dirty: 0.5,
       flexible: 0.5,
-      judged: 1.5,
+      judged: 2,
     });
-    expect(split.body.week.cleanShare).toBeCloseTo(1 / 1.5, 10);
-    expect(split.body.week.dirtyShare).toBeCloseTo(0.5 / 1.5, 10);
+    expect(split.body.week.cleanShare).toBeCloseTo(1.5 / 2, 10);
+    expect(split.body.week.dirtyShare).toBeCloseTo(0.5 / 2, 10);
+    expect(split.body.flexibleHandling).toBe('counted as clean and also shown on its own');
     expect(split.body.target).toMatchObject({ mode: 'normal', label: '80/20', cleanTargetPct: 80, dirtyTargetPct: 20 });
     expect(getLogs().every(entry => entry.xp === 0)).toBe(true);
     expect(getLogs().some(entry => entry.xp !== 0)).toBe(false);
@@ -147,7 +148,7 @@ describe('meal split', () => {
       .send({ idempotencyKey: 'sugar-1', addedSugarG: 12, notes: 'canola glaze' });
     expect(corrected.status).toBe(200);
     expect(corrected.body.entry.mealQuality).toBe('clean');
-    expect(corrected.body.entry.mealWeight).toBe(1);
+    expect(corrected.body.entry.mealShare).toBe(1);
     expect(corrected.body.entry.dietFlags).toEqual(expect.arrayContaining(['added-sugar', 'seed-oil']));
     expect(corrected.body.entry.mealQualitySuggestion).toBe('dirty');
 
@@ -160,7 +161,7 @@ describe('meal split', () => {
       .set('x-test-user', 'paul')
       .send({ idempotencyKey: 'retap-1', mealQuality: 'dirty', mealHalf: true });
     expect(retap.body.entry.mealQuality).toBe('dirty');
-    expect(retap.body.entry.mealWeight).toBe(0.5);
+    expect(retap.body.entry.mealShare).toBe(0.5);
     expect(retap.body.dietFlags).toEqual(expect.arrayContaining(['added-sugar']));
 
     const cleared = await request(app())
@@ -168,8 +169,48 @@ describe('meal split', () => {
       .set('x-test-user', 'paul')
       .send({ idempotencyKey: 'clear-sugar', addedSugarG: 0, notes: '' });
     expect(cleared.body.entry.mealQuality).toBe('dirty');
-    expect(cleared.body.entry.mealWeight).toBe(0.5);
+    expect(cleared.body.entry.mealShare).toBe(0.5);
     expect(cleared.body.entry.mealQualitySuggestion).toBeNull();
+  });
+
+  it('rolls items on one plate into one meal and does not hint from the word fries', async () => {
+    const plate = await log('paul', {
+      itemName: 'Dinner plate',
+      calories: 800,
+      mealItems: [
+        { name: 'chicken', quality: 'clean', share: 0.5 },
+        { name: 'rice', quality: 'flexible', share: 0.3 },
+        { name: 'sauce', quality: 'dirty', share: 0.2 },
+      ],
+      consumedAt: '2026-12-08T18:00:00.000Z',
+    });
+    expect(plate.status).toBe(200);
+    expect(plate.body.mealItems).toHaveLength(3);
+
+    const fries = await log('paul', {
+      itemName: 'French fries',
+      calories: 300,
+      notes: 'deep fried',
+      consumedAt: '2026-12-08T18:10:00.000Z',
+    });
+    expect(fries.body.mealQualitySuggestion).toBeNull();
+
+    const canola = await log('paul', {
+      itemName: 'Side',
+      calories: 100,
+      notes: 'canola oil',
+      consumedAt: '2026-12-08T18:12:00.000Z',
+    });
+    expect(canola.body.mealQualitySuggestion).toBe('dirty');
+    expect(canola.body.mealQuality).toBeNull();
+
+    const split = await request(app()).get('/api/consume/meal-split').query({ date: '2026-12-08' }).set('x-test-user', 'paul');
+    expect(split.body.week.clean).toBeCloseTo(0.5, 10);
+    expect(split.body.week.flexible).toBeCloseTo(0.3, 10);
+    expect(split.body.week.dirty).toBeCloseTo(0.2, 10);
+    expect(split.body.week.cleanShare).toBeCloseTo(0.8, 10);
+    expect(split.body.week.dirtyShare).toBeCloseTo(0.2, 10);
+    expect(getLogs().every(entry => entry.xp === 0)).toBe(true);
   });
 
   it('rejects a half mark that has no quality and does not award XP', async () => {
@@ -259,13 +300,12 @@ describe('meal split', () => {
     expect(camp.body.campCleanTargetPct).toBeNull();
     expect(camp.body.target).toEqual({
       mode: 'camp',
-      cleanTargetPct: null,
-      dirtyTargetPct: null,
-      campTargetPending: true,
-      label: "Camp target needs Paul's number",
+      cleanTargetPct: 90,
+      dirtyTargetPct: 10,
+      campTargetPending: false,
+      label: '90/10 camp',
     });
     expect(camp.body.xpApplied).toEqual([]);
-    expect(JSON.stringify(camp.body)).not.toMatch(/90\/10|95\/5|9[0-9]\/[0-9]/);
 
     const set = await request(app())
       .put('/api/consume/meal-split/settings')

@@ -60,7 +60,7 @@ router.get('/meal-split', async (req: Request, res: Response) => {
 });
 
 // PUT /api/consume/meal-split/settings
-// campCleanTargetPct null means Paul has not given the camp ratio. Do not invent one.
+// campCleanTargetPct null means camp uses 90. The row is not written until this table exists.
 router.put('/meal-split/settings', async (req: Request, res: Response) => {
   const userId = userIdOf(req);
   if (!userId) return res.status(401).json({ success: false, error: 'Missing user' });

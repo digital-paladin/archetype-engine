@@ -9,7 +9,7 @@ import {
   chicagoCivilDate,
   chicagoMonthWindow,
   chicagoWeekWindow,
-  readStoredMealMark,
+  readStoredMealMarks,
   resolveMealTarget,
   suggestDirtyMeal,
   windowFromMarks,
@@ -27,8 +27,8 @@ export interface MealSplitView {
   zone: 'America/Chicago';
   anchorDate: string;
   countedBy: 'meals';
-  flexibleHandling: 'shown separately and excluded from the clean/dirty share';
-  halfHandling: '0.5 of the tapped quality only';
+  flexibleHandling: 'counted as clean and also shown on its own';
+  portionHandling: 'marked items on one line are fractions of that one meal, scaled to at most 1';
   xpApplied: [];
   week: MealWindow;
   month: MealWindow;
@@ -55,8 +55,7 @@ export function marksFromFoodDays(days: readonly JournalFoodDay[]): MealMark[] {
   for (const day of days) {
     if (!DATE_RE.test(day.entry_date)) continue;
     for (const item of day.food_log ?? []) {
-      const mark = readStoredMealMark(item, day.entry_date);
-      if (mark) marks.push(mark);
+      marks.push(...readStoredMealMarks(item, day.entry_date));
     }
   }
   return marks;
@@ -69,6 +68,7 @@ export function mealQualitySuggestion(item: FoodLogItem): 'dirty' | null {
     buffValue: item.buffValue,
     addedSugarG: item.addedSugarG,
     dietFlags: item.dietFlags,
+    ingredientFlags: item.ingredientFlags,
   }) ? 'dirty' : null;
 }
 
@@ -130,8 +130,8 @@ export async function readMealSplit(
     zone: 'America/Chicago',
     anchorDate,
     countedBy: 'meals',
-    flexibleHandling: 'shown separately and excluded from the clean/dirty share',
-    halfHandling: '0.5 of the tapped quality only',
+    flexibleHandling: 'counted as clean and also shown on its own',
+    portionHandling: 'marked items on one line are fractions of that one meal, scaled to at most 1',
     xpApplied: [],
     week: windowFromMarks(marks, weekBounds),
     month: windowFromMarks(marks, monthBounds),

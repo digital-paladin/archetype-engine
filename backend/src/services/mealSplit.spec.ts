@@ -2,14 +2,15 @@ import {
   chicagoCivilDate,
   chicagoMonthWindow,
   chicagoWeekWindow,
+  platePortions,
   resolveMealTarget,
   suggestDirtyMeal,
   tallyMealSplit,
   type MealMark,
 } from './mealSplit';
 
-function mark(date: string, quality: MealMark['quality'], weight: MealMark['weight'] = 1): MealMark {
-  return { date, quality, weight };
+function mark(date: string, quality: MealMark['quality'], share: MealMark['share'] = 1): MealMark {
+  return { date, quality, share };
 }
 
 describe('meal split math', () => {
@@ -25,10 +26,52 @@ describe('meal split math', () => {
       clean: 2,
       dirty: 0.5,
       flexible: 1,
-      judged: 2.5,
-      cleanShare: 0.8,
-      dirtyShare: 0.2,
+      judged: 3.5,
+      cleanShare: 3 / 3.5,
+      dirtyShare: 0.5 / 3.5,
     });
+  });
+
+  it('rolls item shares on one plate up to one meal and counts flexible as clean', () => {
+    const portions = platePortions({
+      mealItems: [
+        { name: 'chicken', quality: 'clean', share: 0.5 },
+        { name: 'rice', quality: 'flexible', share: 0.3 },
+        { name: 'sauce', quality: 'dirty', share: 0.2 },
+        { name: 'water', quality: null, share: null },
+      ],
+    });
+    const totals = tallyMealSplit(portions.map(portion => ({ date: '2026-12-07', ...portion })), '2026-12-06', '2026-12-13');
+    expect(totals.clean).toBeCloseTo(0.5, 10);
+    expect(totals.flexible).toBeCloseTo(0.3, 10);
+    expect(totals.dirty).toBeCloseTo(0.2, 10);
+    expect(totals.judged).toBeCloseTo(1, 10);
+    expect(totals.cleanShare).toBeCloseTo(0.8, 10);
+    expect(totals.dirtyShare).toBeCloseTo(0.2, 10);
+  });
+
+  it('scales item shares that sum past 1 so the plate stays one meal', () => {
+    const portions = platePortions({
+      mealQuality: 'clean',
+      mealShare: 1,
+      mealItems: [
+        { name: 'a', quality: 'clean', share: 0.8 },
+        { name: 'b', quality: 'dirty', share: 0.8 },
+      ],
+    });
+    expect(portions).toEqual([
+      { quality: 'clean', share: 0.5 },
+      { quality: 'dirty', share: 0.5 },
+    ]);
+    const totals = tallyMealSplit(portions.map(portion => ({ date: '2026-12-07', ...portion })), '2026-12-06', '2026-12-13');
+    expect(totals.judged).toBe(1);
+    expect(totals.cleanShare).toBe(0.5);
+    expect(totals.dirtyShare).toBe(0.5);
+  });
+
+  it('uses a fine line share when the plate has no item marks', () => {
+    const portions = platePortions({ mealQuality: 'dirty', mealShare: 0.1 });
+    expect(portions).toEqual([{ quality: 'dirty', share: 0.1 }]);
   });
 
   it('does not add the other half of a partly off meal to the opposite bucket', () => {
@@ -44,15 +87,16 @@ describe('meal split math', () => {
     expect(totals.dirtyShare).toBeCloseTo(0.5 / 1.5, 10);
   });
 
-  it('leaves flexible meals, including a half flexible meal, out of the clean/dirty share', () => {
+  it('counts flexible portions as clean, including a half flexible portion', () => {
     const onlyFlexible = tallyMealSplit([
       mark('2026-12-07', 'flexible'),
       mark('2026-12-08', 'flexible', 0.5),
     ], '2026-12-06', '2026-12-13');
     expect(onlyFlexible.flexible).toBe(1.5);
-    expect(onlyFlexible.judged).toBe(0);
-    expect(onlyFlexible.cleanShare).toBeNull();
-    expect(onlyFlexible.dirtyShare).toBeNull();
+    expect(onlyFlexible.clean).toBe(0);
+    expect(onlyFlexible.judged).toBe(1.5);
+    expect(onlyFlexible.cleanShare).toBe(1);
+    expect(onlyFlexible.dirtyShare).toBe(0);
 
     const withDirty = tallyMealSplit([
       mark('2026-12-07', 'dirty'),
@@ -60,8 +104,9 @@ describe('meal split math', () => {
     ], '2026-12-06', '2026-12-13');
     expect(withDirty.dirty).toBe(1);
     expect(withDirty.flexible).toBe(0.5);
-    expect(withDirty.cleanShare).toBe(0);
-    expect(withDirty.dirtyShare).toBe(1);
+    expect(withDirty.judged).toBe(1.5);
+    expect(withDirty.cleanShare).toBeCloseTo(0.5 / 1.5, 10);
+    expect(withDirty.dirtyShare).toBeCloseTo(1 / 1.5, 10);
   });
 
   it('returns null shares when the window has no judged meals', () => {
@@ -160,18 +205,21 @@ describe('America/Chicago week and month boundaries', () => {
 });
 
 describe('flexible suggestion and camp target', () => {
-  it('suggests dirty from seed oil, added sugar, or a fried meal, and does not suggest clean', () => {
+  it('suggests dirty from seed oil, added sugar, or a recorded fried flag, not from the word fries', () => {
     expect(suggestDirtyMeal({ itemName: 'Chicken', notes: 'canola oil glaze' })).toBe(true);
     expect(suggestDirtyMeal({ itemName: 'Soda', addedSugarG: 12 })).toBe(true);
     expect(suggestDirtyMeal({ dietFlags: ['added-sugar'] })).toBe(true);
-    expect(suggestDirtyMeal({ itemName: 'Fried chicken' })).toBe(true);
-    expect(suggestDirtyMeal({ itemName: 'French fries' })).toBe(true);
+    expect(suggestDirtyMeal({ ingredientFlags: ['fried'] })).toBe(true);
+    expect(suggestDirtyMeal({ ingredientFlags: ['seed-oil'], itemName: 'Side' })).toBe(true);
+    expect(suggestDirtyMeal({ itemName: 'French fries' })).toBe(false);
+    expect(suggestDirtyMeal({ itemName: 'Fried chicken' })).toBe(false);
     expect(suggestDirtyMeal({ itemName: 'Stir-fry vegetables' })).toBe(false);
+    expect(suggestDirtyMeal({ itemName: 'Home fries', notes: 'deep fried' })).toBe(false);
     expect(suggestDirtyMeal({ itemName: 'Avocado', dietFlags: ['avocado'] })).toBe(false);
     expect(suggestDirtyMeal({ itemName: 'White rice', notes: 'around the session' })).toBe(false);
   });
 
-  it('keeps the normal target at 80/20 and does not invent a camp ratio', () => {
+  it('keeps the normal target at 80/20 and defaults camp to 90/10', () => {
     expect(resolveMealTarget({ campActive: false, campCleanTargetPct: null })).toMatchObject({
       mode: 'normal',
       cleanTargetPct: 80,
@@ -181,17 +229,16 @@ describe('flexible suggestion and camp target', () => {
     });
     expect(resolveMealTarget({ campActive: true, campCleanTargetPct: null })).toEqual({
       mode: 'camp',
-      cleanTargetPct: null,
-      dirtyTargetPct: null,
-      campTargetPending: true,
-      label: "Camp target needs Paul's number",
-    });
-    expect(resolveMealTarget({ campActive: true, campCleanTargetPct: 90 })).toMatchObject({
-      mode: 'camp',
       cleanTargetPct: 90,
       dirtyTargetPct: 10,
       campTargetPending: false,
       label: '90/10 camp',
+    });
+    expect(resolveMealTarget({ campActive: true, campCleanTargetPct: 95 })).toMatchObject({
+      mode: 'camp',
+      cleanTargetPct: 95,
+      dirtyTargetPct: 5,
+      label: '95/5 camp',
     });
   });
 });

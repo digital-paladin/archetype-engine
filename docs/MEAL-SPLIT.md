@@ -1,45 +1,50 @@
 # Clean / dirty meal split
 
-Logging a meal can take one optional tap: **clean**, **dirty**, or **flexible**. Skipping the tap logs the item the way it does today. The tap is the source of truth. Diet flags can suggest dirty. They never write the mark, and a later correction does not replace a tap.
+Logging stays one tap. A quality tap is optional. Skipping it logs the line the way it does today. The tap is the source of truth. A hint can suggest dirty. It never writes the mark, it never counts, and a later correction does not replace a tap.
 
 Nothing in this split awards or removes XP.
 
-## What counts
+## What a plate is
 
-Only a line with a tap is a meal. Water, coffee, and a side logged without a tap are items. Two items plus one tap is one meal.
+A consumption line is one plate. Quick slots, relog, and the catalog each write one line. The logger does not group several lines into one plate, so chicken, rice, and a sauce logged as three taps are three plates unless you put them on one line.
 
-| Tap | Count |
-|---|---|
-| Clean | 1 clean |
-| Dirty | 1 dirty |
-| Flexible | 1 flexible, shown separately |
-| Half meal, with one of those | 0.5 of that quality only |
+On a line you can:
 
-A partly off plate (a clean plate with one dirty side) is one meal marked dirty and half, so it counts as 0.5 dirty. The other half is not added to clean. Portion ×0.5 on a quick slot is serving size. It does not change this weight.
+- Tap **Clean**, **Dirty**, or **Flexible** for the whole line. The share starts at 1. Chips set 1, 1/2, 1/3, 1/4, 1/5, or 1/10. Any share from 0.0001 to 1 (four decimal places) is accepted.
+- Open **Items** and mark each food on that plate. Each item has its own quality and share. An unmarked item adds nothing.
 
-Flexible means intentional fast carbs around a hard session, such as white rice or a sports drink. Those meals are listed on their own. The clean/dirty share is `clean / (clean + dirty)` and `dirty / (clean + dirty)`. Flexible is in neither side, so it is not junk and it does not make the clean share look better.
+## How items roll up
 
-## Week and month
+Marked items on a line are the plate. The line-level tap is not added again. Each marked item contributes its share of that one meal. If those shares sum to more than 1, they are scaled so the plate still counts as one meal. A line with no marked items uses the line-level tap and its share, which is already at most 1.
 
-The week is the main view. It runs Sunday through Saturday on America/Chicago civil dates, the same week casual social XP uses. The month is the calendar month of that Chicago date, shown as a rollup.
+Flexible shares are listed on their own and **count as clean** in the share.
 
-A meal is filed on the journal day. When the request does not send `clientDate`, that day is America/Chicago. Quick slots, recent relog, and the consumable catalog send Chicago explicitly.
+```
+cleanShare = (clean + flexible) / (clean + flexible + dirty)
+dirtyShare = dirty / (clean + flexible + dirty)
+```
 
-The normal target shown beside the split is **80/20**. During camp the target is tighter. `camp_clean_target_pct` stays empty until Paul sets it. The screen says the camp target needs Paul's number. It does not fill in 90/10 or any other ratio.
+A plate of chicken 0.5 clean, rice 0.3 flexible, and sauce 0.2 dirty is 80% clean and 20% dirty. The flexible 0.3 is still shown.
 
-## Where it is stored
+## Hint
 
-`mealQuality` and `mealWeight` live on the existing `food_log` JSON. Quick-slot templates do not remember a quality, because the tap is per meal.
+The hint is dirty only when the line has recorded seed oil, added sugar, or an explicit `fried` ingredient flag. Seed oil still includes the words the logger already treats as seed oil (canola, soybean oil, vegetable oil, and the rest). The words fries, fry, and fried in a name are not enough. If the data cannot tell, there is no hint.
 
-Migration `023_meal_split_settings.sql` creates `meal_split_settings` for the camp switch and Paul's camp percent. **Do not apply it until Paul types yes.** Meal marks still save without that table. The camp control returns 503 until the table exists, and the split keeps showing 80/20.
+## Week, month, and the target
+
+The week is Sunday through Saturday on America/Chicago civil dates. The month is that Chicago calendar month.
+
+The normal target is **80/20**. Camp defaults to **90/10**. Turning camp on with no stored percent uses 90. A different percent can be saved over that default.
+
+Migration `023_meal_split_settings.sql` stores the camp switch. **Do not apply it until Paul types yes.** Until then the Nutrition screen can show 90/10 for camp without writing it. After the table exists, a null camp percent still displays as 90/10.
 
 ## API
 
 | Method | Path | Effect |
 |---|---|---|
-| `POST` | `/api/consume` | Optional `mealQuality` and `mealHalf`. |
+| `POST` | `/api/consume` | Optional `mealQuality`, `mealShare`, `mealHalf` (share 0.5), and `mealItems`. |
 | `PATCH` | `/api/consume/:id` | Same fields. Omitted fields stay as they were. |
 | `GET` | `/api/consume/meal-split?date=YYYY-MM-DD` | Week, month, and the target. `xpApplied` is `[]`. |
-| `PUT` | `/api/consume/meal-split/settings` | `{ campActive, campCleanTargetPct }`. `null` clears the camp number. |
+| `PUT` | `/api/consume/meal-split/settings` | `{ campActive, campCleanTargetPct }`. Omit the percent and camp uses 90. |
 
 `GET` without `date` uses today in America/Chicago.

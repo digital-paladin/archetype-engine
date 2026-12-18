@@ -30,6 +30,12 @@ export interface QuickSlotTemplate {
 
 type MealQuality = 'clean' | 'dirty' | 'flexible';
 
+interface PlateItem {
+  name: string;
+  quality: MealQuality | null;
+  share: number | null;
+}
+
 interface ConsumptionEntry {
   id: string;
   itemName: string;
@@ -38,9 +44,19 @@ interface ConsumptionEntry {
   waterOz: number;
   consumedAt: string;
   mealQuality?: MealQuality | null;
-  mealWeight?: 0.5 | 1 | null;
+  mealShare?: number | null;
+  mealItems?: PlateItem[];
   mealQualitySuggestion?: 'dirty' | null;
 }
+
+const SHARE_CHOICES: ReadonlyArray<{ share: number; label: string }> = [
+  { share: 1, label: '1' },
+  { share: 0.5, label: '1/2' },
+  { share: 0.33, label: '1/3' },
+  { share: 0.25, label: '1/4' },
+  { share: 0.2, label: '1/5' },
+  { share: 0.1, label: '1/10' },
+];
 
 interface EffectApplied {
   name: string;
@@ -149,8 +165,33 @@ interface ToastState {
                   <button type="button" data-testid="meal-clean" [class.is-on]="entry.mealQuality === 'clean'" [attr.aria-pressed]="entry.mealQuality === 'clean'" (click)="mark(entry, 'clean')">Clean</button>
                   <button type="button" data-testid="meal-dirty" [class.is-on]="entry.mealQuality === 'dirty'" [attr.aria-pressed]="entry.mealQuality === 'dirty'" (click)="mark(entry, 'dirty')">Dirty</button>
                   <button type="button" data-testid="meal-flexible" [class.is-on]="entry.mealQuality === 'flexible'" [attr.aria-pressed]="entry.mealQuality === 'flexible'" (click)="mark(entry, 'flexible')">Flexible</button>
-                  <button type="button" data-testid="meal-half" [class.is-on]="entry.mealWeight === 0.5" [disabled]="!entry.mealQuality" [attr.aria-pressed]="entry.mealWeight === 0.5" (click)="toggleHalf(entry)">Half meal</button>
                 </span>
+                @if (entry.mealQuality) {
+                  <span class="qs-quality" role="group" [attr.aria-label]="'Share of ' + entry.itemName">
+                    @for (choice of shareChoices; track choice.share) {
+                      <button type="button" data-testid="meal-share" [attr.data-share]="choice.share" [class.is-on]="entry.mealShare === choice.share" (click)="setShare(entry, choice.share)">{{ choice.label }}</button>
+                    }
+                  </span>
+                }
+                <button type="button" data-testid="meal-items-toggle" (click)="toggleItems(entry.id)">Items</button>
+                @if (itemsOpen() === entry.id) {
+                  <ul data-testid="plate-items">
+                    @for (item of entry.mealItems ?? []; track $index) {
+                      <li data-testid="plate-item">{{ item.name }} · {{ item.quality ?? 'unmarked' }} · {{ item.share ?? '—' }}</li>
+                    }
+                  </ul>
+                  <form data-testid="plate-item-form" (submit)="addPlateItem(entry, $event)">
+                    <input name="name" data-testid="plate-item-name" placeholder="Item on this plate" maxlength="80">
+                    <select name="quality" data-testid="plate-item-quality">
+                      <option value="">Unmarked</option>
+                      <option value="clean">Clean</option>
+                      <option value="dirty">Dirty</option>
+                      <option value="flexible">Flexible</option>
+                    </select>
+                    <input name="share" data-testid="plate-item-share" type="number" min="0.0001" max="1" step="0.01" value="0.25">
+                    <button type="submit">Add item</button>
+                  </form>
+                }
                 @if (entry.mealQualitySuggestion === 'dirty' && entry.mealQuality !== 'dirty') {
                   <span class="qs-entry-meta" data-testid="meal-suggestion">Flags suggest dirty. Your tap wins.</span>
                 }
@@ -191,6 +232,8 @@ export class QuickSlotsComponent implements OnDestroy {
   readonly toast = signal<ToastState | null>(null);
   readonly loadError = signal(false);
   readonly pending = signal<ReadonlySet<string>>(new Set());
+  readonly itemsOpen = signal<string | null>(null);
+  readonly shareChoices = SHARE_CHOICES;
 
   visibleSlots(): QuickSlotTemplate[] {
     return this.templates().slice(0, SLOT_LIMIT);
@@ -342,22 +385,46 @@ export class QuickSlotsComponent implements OnDestroy {
     this.http.patch(`${environment.apiUrl}/api/consume/${entry.id}`, {
       date: this.today(),
       mealQuality: clearing ? null : quality,
-      ...(clearing ? {} : { mealHalf: entry.mealWeight === 0.5 }),
+      ...(clearing ? {} : { mealShare: entry.mealShare ?? 1 }),
     }).subscribe({
       next: () => this.refresh(),
       error: () => this.showToast({ summary: "Couldn't mark that meal.", pop: '', entryId: null, date: this.today() }),
     });
   }
 
-  toggleHalf(entry: ConsumptionEntry): void {
+  setShare(entry: ConsumptionEntry, share: number): void {
     if (!entry.mealQuality) return;
     this.http.patch(`${environment.apiUrl}/api/consume/${entry.id}`, {
       date: this.today(),
       mealQuality: entry.mealQuality,
-      mealHalf: entry.mealWeight !== 0.5,
+      mealShare: share,
     }).subscribe({
       next: () => this.refresh(),
       error: () => this.showToast({ summary: "Couldn't mark that meal.", pop: '', entryId: null, date: this.today() }),
+    });
+  }
+
+  toggleItems(id: string): void {
+    this.itemsOpen.set(this.itemsOpen() === id ? null : id);
+  }
+
+  addPlateItem(entry: ConsumptionEntry, event: Event): void {
+    event.preventDefault();
+    const form = event.target as HTMLFormElement;
+    const data = new FormData(form);
+    const name = String(data.get('name') ?? '').trim();
+    if (!name) return;
+    const qualityRaw = String(data.get('quality') ?? '');
+    const quality = qualityRaw === 'clean' || qualityRaw === 'dirty' || qualityRaw === 'flexible' ? qualityRaw : null;
+    const share = quality ? Number(data.get('share')) : null;
+    const mealItems = [...(entry.mealItems ?? []), { name, quality, share }];
+    this.http.patch(`${environment.apiUrl}/api/consume/${entry.id}`, {
+      date: this.today(),
+      mealQuality: null,
+      mealItems,
+    }).subscribe({
+      next: () => this.refresh(),
+      error: () => this.showToast({ summary: "Couldn't mark that item.", pop: '', entryId: null, date: this.today() }),
     });
   }
 
@@ -367,8 +434,11 @@ export class QuickSlotsComponent implements OnDestroy {
     if (entry.protein > 0) bits.push(`${formatNum(entry.protein)}g protein`);
     if (entry.calories > 0) bits.push(`${formatNum(entry.calories)} kcal`);
     if (entry.mealQuality) {
-      bits.push(entry.mealWeight === 0.5 ? `${entry.mealQuality} · half meal` : entry.mealQuality);
+      const share = entry.mealShare ?? 1;
+      bits.push(share === 1 ? entry.mealQuality : `${entry.mealQuality} · ${share}`);
     }
+    const marked = (entry.mealItems ?? []).filter(item => item.quality);
+    if (marked.length > 0) bits.push(`${marked.length} item${marked.length === 1 ? '' : 's'}`);
     return bits.join(' · ');
   }
 

@@ -85,32 +85,50 @@ describe('MealSplitComponent', () => {
     expect(root.querySelector('[data-testid="week-share"]')?.textContent).toContain('80% clean');
     expect(root.querySelector('[data-testid="week-share"]')?.textContent).toContain('20% dirty');
     expect(root.querySelector('[data-testid="week-target"]')?.textContent).toContain('80/20');
-    expect(root.querySelector('[data-testid="flexible-rule"]')?.textContent).toContain('left out of the clean/dirty share');
+    expect(root.querySelector('[data-testid="flexible-rule"]')?.textContent).toContain('counted as clean');
     expect(root.querySelector('[data-testid="meal-split-xp"]')?.textContent).toContain('does not change XP');
     expect(root.textContent).not.toContain('90/10');
   });
 
-  it('says the camp target needs Paul\'s number and does not invent a ratio', () => {
+  it('defaults camp to 90/10 and prefills that number', () => {
     flush(view({
       target: {
         mode: 'camp',
-        cleanTargetPct: null,
-        dirtyTargetPct: null,
-        campTargetPending: true,
-        label: "Camp target needs Paul's number",
+        cleanTargetPct: 90,
+        dirtyTargetPct: 10,
+        campTargetPending: false,
+        label: '90/10 camp',
       },
       settings: { campActive: true, campCleanTargetPct: null, available: true, message: null },
     }));
     const root: HTMLElement = fixture.nativeElement;
-    expect(root.querySelector('[data-testid="week-target"]')?.textContent).toContain("needs Paul's number");
-    expect(root.querySelector('[data-testid="camp-pending"]')?.textContent).toContain("needs Paul's number");
+    expect(root.querySelector('[data-testid="week-target"]')?.textContent).toContain('90/10');
     const input = root.querySelector('[data-testid="camp-target"]') as HTMLInputElement;
-    expect(input.value).toBe('');
-    expect(input.placeholder).toContain("Paul's number");
-    expect(root.textContent).not.toMatch(/9[0-9]\/[0-9]/);
+    expect(input.value).toBe('90');
   });
 
-  it('saves camp without a number as null', () => {
+  it('shows 90/10 locally when camp is checked before the settings table exists', () => {
+    flush(view({
+      settings: {
+        campActive: false,
+        campCleanTargetPct: null,
+        available: false,
+        message: 'Meal split settings are not available until migration 023 is applied.',
+      },
+    }));
+    const root: HTMLElement = fixture.nativeElement;
+    const box = root.querySelector('[data-testid="camp-active"]') as HTMLInputElement;
+    box.checked = true;
+    box.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(root.querySelector('[data-testid="week-target"]')?.textContent).toContain('90/10');
+    (root.querySelector('[data-testid="camp-save"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(httpMock.match(req => req.method === 'PUT')).toHaveLength(0);
+    expect(root.querySelector('[data-testid="camp-notice"]')?.textContent).toContain('not saved');
+  });
+
+  it('saves camp with the 90 default when the field is left as prefilled', () => {
     flush(view());
     const root: HTMLElement = fixture.nativeElement;
     const box = root.querySelector('[data-testid="camp-active"]') as HTMLInputElement;
@@ -118,7 +136,7 @@ describe('MealSplitComponent', () => {
     box.dispatchEvent(new Event('change'));
     (root.querySelector('[data-testid="camp-save"]') as HTMLButtonElement).click();
     const put = httpMock.expectOne(req => req.method === 'PUT' && req.url.endsWith('/meal-split/settings'));
-    expect(put.request.body).toEqual({ campActive: true, campCleanTargetPct: null });
+    expect(put.request.body).toEqual({ campActive: true, campCleanTargetPct: 90 });
     put.flush({ success: true });
     httpMock.expectOne(SPLIT).flush(view());
   });

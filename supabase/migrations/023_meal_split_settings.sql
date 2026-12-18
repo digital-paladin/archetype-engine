@@ -1,8 +1,8 @@
 -- Camp target for the clean/dirty meal split.
 --
 -- The meal mark itself is optional JSON on daily_journal_entries.food_log
--- (mealQuality, mealWeight). That column already exists. This table stores
--- only whether camp is on and, once Paul supplies it, the camp clean percent.
+-- (mealQuality, mealShare, mealItems). That column already exists. This table
+-- stores only whether camp is on and an optional override of the 90/10 default.
 -- It does not change XP, quests, or existing nutrition totals.
 --
 -- 019_training_logs.sql is only on open PR #54.
@@ -14,7 +14,8 @@
 --
 --   node backend/scripts/apply-migration.js supabase/migrations/023_meal_split_settings.sql
 --
--- camp_clean_target_pct stays null until Paul sets it. The app must not invent one.
+-- camp_clean_target_pct null means the app uses Paul's camp default, 90.
+-- Do not invent any other ratio. Do not apply this file until Paul types yes.
 
 CREATE TABLE IF NOT EXISTS public.meal_split_settings (
   user_id                 UUID PRIMARY KEY,
@@ -41,6 +42,6 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.meal_split_settings TO authentica
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.meal_split_settings TO service_role;
 
 COMMENT ON TABLE public.meal_split_settings IS
-  'Per-user camp switch for the meal split. The normal target is 80/20 and is not stored. camp_clean_target_pct is null until Paul sets the tighter camp ratio. No XP is read or written.';
+  'Per-user camp switch for the meal split. The normal target is 80/20 and is not stored. A null camp percent means 90/10. No XP is read or written.';
 COMMENT ON COLUMN public.meal_split_settings.camp_clean_target_pct IS
-  'Clean-meal percent during camp, such as 90 for 90/10. Null means the number has not been given. Do not default it.';
+  'Clean-meal percent during camp. Null uses the app default of 90. A stored number overrides that default.';
