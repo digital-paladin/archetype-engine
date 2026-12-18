@@ -31,6 +31,12 @@ import { getStatusEffectStore, JsonResult } from './statusEffect.store';
 import { StatusEffect } from '../models/statusEffect';
 import { emitToUser } from '../realtime/userEmit';
 import { postSystemMessage } from './systemQuest.service';
+import {
+  MealQuality,
+  MealWeight,
+  isMealQuality,
+  suggestDirtyMeal,
+} from './mealSplit';
 
 let io: SocketIOServer | null = null;
 
@@ -77,6 +83,13 @@ export interface ConsumptionInput {
   bodyWeightLb?: number;
   notes?: string;
   bedtime?: string;
+  /**
+   * Optional meal tap. Omitted means this line is not a meal.
+   * A stored value is the player's choice. Flags never write this.
+   */
+  mealQuality?: MealQuality | null;
+  /** True counts the tapped quality as half a meal. Requires mealQuality. */
+  mealHalf?: boolean;
 }
 
 export interface AbstinencePrompt {
@@ -98,6 +111,10 @@ export interface ConsumptionResult {
   effects: StatusEffect[];
   abstinencePrompt: AbstinencePrompt | null;
   dietFlags: string[];
+  mealQuality: MealQuality | null;
+  mealWeight: MealWeight | null;
+  /** Hint only. Null unless seed oil, added sugar, or fried wording is present. */
+  mealQualitySuggestion: 'dirty' | null;
   noticeBody: string | null;
   effectsError: string | null;
   idempotentReplay: boolean;
@@ -133,6 +150,9 @@ export interface PublicConsumptionEntry {
   notes: string | null;
   consumedAt: string;
   dietFlags: string[];
+  mealQuality: MealQuality | null;
+  mealWeight: MealWeight | null;
+  mealQualitySuggestion: 'dirty' | null;
   editedAt: string | null;
   editCount: number;
 }
@@ -152,6 +172,8 @@ export interface ConsumptionCorrectionInput {
   totalSugarG?: number | null;
   alcohol?: AlcoholInput | null;
   supplements?: SupplementInput[];
+  mealQuality?: MealQuality | null;
+  mealHalf?: boolean;
 }
 
 export interface ConsumptionCorrectionResult {
@@ -196,6 +218,8 @@ interface NormalizedConsumption {
   bedtimeOverride: string | null;
   bodyWeightLb: number | null;
   clientDate: string | null;
+  mealQuality: MealQuality | null;
+  mealWeight: MealWeight | null;
 }
 
 function asNumber(value: unknown, field: string, fallback?: number): number {
@@ -281,7 +305,31 @@ function normalize(input: ConsumptionInput, now: Date): NormalizedConsumption {
     bedtimeOverride: input.bedtime ?? null,
     bodyWeightLb,
     clientDate: clientDate || null,
+    ...readMealMarkForCreate(input),
   };
+}
+
+function readMealMarkForCreate(input: ConsumptionInput): { mealQuality: MealQuality | null; mealWeight: MealWeight | null } {
+  const hasQuality = input.mealQuality !== undefined;
+  const hasHalf = input.mealHalf !== undefined;
+  if (!hasQuality && !hasHalf) return { mealQuality: null, mealWeight: null };
+  if (hasHalf && typeof input.mealHalf !== 'boolean') {
+    throw new ConsumptionError('invalid_consumption', 'mealHalf must be true or false', 400);
+  }
+  if (!hasQuality || input.mealQuality === null) {
+    if (input.mealHalf === true) {
+      throw new ConsumptionError('invalid_consumption', 'mealHalf needs a mealQuality', 400);
+    }
+    return { mealQuality: null, mealWeight: null };
+  }
+  if (!isMealQuality(input.mealQuality)) {
+    throw new ConsumptionError('invalid_consumption', 'mealQuality must be clean, dirty, flexible, or null', 400);
+  }
+  return { mealQuality: input.mealQuality, mealWeight: input.mealHalf === true ? 0.5 : 1 };
+}
+
+function suggestionFor(itemName: string, notes: string | null | undefined, buffValue: string | null | undefined, addedSugarG: number, dietFlags: string[]): 'dirty' | null {
+  return suggestDirtyMeal({ itemName, notes, buffValue, addedSugarG, dietFlags }) ? 'dirty' : null;
 }
 
 /** Reject a template payload with the same rules as a manual log. */
@@ -417,6 +465,8 @@ async function writeConsumption(
     dietFlags,
     editedAt: null,
     edits: [],
+    mealQuality: normalized.mealQuality,
+    mealWeight: normalized.mealWeight,
   }));
 
   await journal.upsertJournalEntry(userId, {
@@ -471,6 +521,15 @@ async function writeConsumption(
     effects,
     abstinencePrompt,
     dietFlags,
+    mealQuality: normalized.mealQuality,
+    mealWeight: normalized.mealWeight,
+    mealQualitySuggestion: suggestionFor(
+      normalized.itemName,
+      normalized.notes,
+      normalized.buffValue,
+      normalized.addedSugarG,
+      dietFlags,
+    ),
     message: `Consumed ${normalized.itemName}: +${normalized.protein}g protein, ${normalized.calories} kcal logged`,
   };
   const noticeBody = noticeFor(partial);
@@ -566,6 +625,8 @@ interface ItemSnapshot {
   consumedAt: string;
   loggedAt: string | null;
   dietFlags: string[];
+  mealQuality: MealQuality | null;
+  mealWeight: MealWeight | null;
   editedAt: string | null;
   edits: FoodLogEdit[];
 }
@@ -611,6 +672,7 @@ function toFoodLogItem(snapshot: ItemSnapshot): FoodLogItem {
     ...(snapshot.buffValue ? { buffValue: snapshot.buffValue } : {}),
     ...(snapshot.loggedAt ? { loggedAt: snapshot.loggedAt } : {}),
     ...(snapshot.dietFlags.length > 0 ? { dietFlags: snapshot.dietFlags } : {}),
+    ...(snapshot.mealQuality ? { mealQuality: snapshot.mealQuality, mealWeight: snapshot.mealWeight ?? 1 } : {}),
     ...(snapshot.editedAt ? { editedAt: snapshot.editedAt } : {}),
     ...(snapshot.edits.length > 0 ? { edits: snapshot.edits } : {}),
   };
@@ -640,6 +702,8 @@ function readSnapshot(item: FoodLogItem, fallbackId: string): ItemSnapshot {
     consumedAt: item.ts,
     loggedAt: typeof item.loggedAt === 'string' && item.loggedAt ? item.loggedAt : null,
     dietFlags: flagsFor(itemName, notes, buffValue, addedSugarG),
+    mealQuality: isMealQuality(item.mealQuality) ? item.mealQuality : null,
+    mealWeight: isMealQuality(item.mealQuality) ? (item.mealWeight === 0.5 ? 0.5 : 1) : null,
     editedAt: item.editedAt ?? null,
     edits: Array.isArray(item.edits) ? item.edits : [],
   };
@@ -661,6 +725,9 @@ function presentEntry(date: string, snapshot: ItemSnapshot): PublicConsumptionEn
     notes: snapshot.notes,
     consumedAt: snapshot.consumedAt,
     dietFlags: snapshot.dietFlags,
+    mealQuality: snapshot.mealQuality,
+    mealWeight: snapshot.mealWeight,
+    mealQualitySuggestion: suggestionFor(snapshot.itemName, snapshot.notes, snapshot.buffValue, snapshot.addedSugarG, snapshot.dietFlags),
     editedAt: snapshot.editedAt,
     editCount: snapshot.edits.length,
   };
@@ -919,22 +986,24 @@ export async function correctConsumption(
 
   let effects: StatusEffect[] = [];
   let effectsError: string | null = null;
-  try {
-    effects = await recalculateAfterCorrection(userId, {
-      date: located.date,
-      before: current,
-      after: next,
-      proteinGrams: nextProtein,
-      oldProteinTotal: proteinGrams,
-      hydrationOz: nextHydration ?? 0,
-      oldHydration: hydrationOz ?? 0,
-      proteinChanged: current.protein !== next.protein,
-      waterChanged: current.waterOz !== next.waterOz,
-    }, options);
-    emitToUser(io, userId, 'status-effects-updated', { at: editedAt });
-  } catch (err) {
-    effectsError = err instanceof Error ? err.message : 'status effects failed';
-    console.error(`[CONSUME] Correction effects failed for ${userId}: ${effectsError}`);
+  if (!nutritionUnchanged(current, next)) {
+    try {
+      effects = await recalculateAfterCorrection(userId, {
+        date: located.date,
+        before: current,
+        after: next,
+        proteinGrams: nextProtein,
+        oldProteinTotal: proteinGrams,
+        hydrationOz: nextHydration ?? 0,
+        oldHydration: hydrationOz ?? 0,
+        proteinChanged: current.protein !== next.protein,
+        waterChanged: current.waterOz !== next.waterOz,
+      }, options);
+      emitToUser(io, userId, 'status-effects-updated', { at: editedAt });
+    } catch (err) {
+      effectsError = err instanceof Error ? err.message : 'status effects failed';
+      console.error(`[CONSUME] Correction effects failed for ${userId}: ${effectsError}`);
+    }
   }
 
   const noticeBody = correctionNotice(next.itemName, changes, next.dietFlags, effects, reason);
@@ -1043,10 +1112,12 @@ const EDITABLE_FIELDS = [
 
 function applyPatch(current: ItemSnapshot, body: ConsumptionCorrectionInput): ItemSnapshot {
   const keys = EDITABLE_FIELDS.filter(key => Object.prototype.hasOwnProperty.call(body, key));
-  if (keys.length === 0) {
+  const hasQuality = Object.prototype.hasOwnProperty.call(body, 'mealQuality');
+  const hasHalf = Object.prototype.hasOwnProperty.call(body, 'mealHalf');
+  if (keys.length === 0 && !hasQuality && !hasHalf) {
     throw new ConsumptionError(
       'invalid_consumption',
-      'Provide a field to change: itemName, notes, calories, protein, addedSugarG, totalSugarG, waterOz, caffeineMg, alcohol, or supplements',
+      'Provide a field to change: itemName, notes, calories, protein, addedSugarG, totalSugarG, waterOz, caffeineMg, alcohol, supplements, mealQuality, or mealHalf',
       400,
     );
   }
@@ -1111,7 +1182,36 @@ function applyPatch(current: ItemSnapshot, body: ConsumptionCorrectionInput): It
     }
     next.supplements = supplements;
   }
+  if (hasQuality || hasHalf) applyMealPatch(next, body, hasQuality, hasHalf);
   return next;
+}
+
+function applyMealPatch(
+  next: ItemSnapshot,
+  body: ConsumptionCorrectionInput,
+  hasQuality: boolean,
+  hasHalf: boolean,
+): void {
+  if (hasHalf && typeof body.mealHalf !== 'boolean') {
+    throw new ConsumptionError('invalid_consumption', 'mealHalf must be true or false', 400);
+  }
+  let quality = next.mealQuality;
+  if (hasQuality) {
+    if (body.mealQuality === null) quality = null;
+    else if (isMealQuality(body.mealQuality)) quality = body.mealQuality;
+    else throw new ConsumptionError('invalid_consumption', 'mealQuality must be clean, dirty, flexible, or null', 400);
+  }
+  if (quality === null) {
+    if (body.mealHalf === true) {
+      throw new ConsumptionError('invalid_consumption', 'mealHalf needs a mealQuality', 400);
+    }
+    next.mealQuality = null;
+    next.mealWeight = null;
+    return;
+  }
+  const half = hasHalf ? body.mealHalf === true : next.mealWeight === 0.5;
+  next.mealQuality = quality;
+  next.mealWeight = half ? 0.5 : 1;
 }
 
 function showValue(value: unknown): string {
@@ -1132,7 +1232,15 @@ function comparedFields(before: ItemSnapshot, after: ItemSnapshot): Array<[strin
     ['totalSugarG', before.totalSugarG, after.totalSugarG],
     ['alcohol', before.alcohol, after.alcohol],
     ['supplements', before.supplements, after.supplements],
+    ['mealQuality', before.mealQuality, after.mealQuality],
+    ['mealWeight', before.mealWeight, after.mealWeight],
   ];
+}
+
+function nutritionUnchanged(before: ItemSnapshot, after: ItemSnapshot): boolean {
+  return comparedFields(before, after)
+    .filter(([name]) => name !== 'mealQuality' && name !== 'mealWeight')
+    .every(([, left, right]) => JSON.stringify(left) === JSON.stringify(right));
 }
 
 function diffSnapshot(before: ItemSnapshot, after: ItemSnapshot): string[] {

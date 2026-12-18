@@ -1,0 +1,50 @@
+.ms-panel {
+  margin-bottom: 16px;
+}
+
+.ms-hint,
+.ms-range {
+  color: var(--eso-text-dim);
+  font-size: 13px;
+}
+
+.ms-week,
+.ms-month {
+  margin: 12px 0;
+}
+
+.ms-week h4,
+.ms-month h4 {
+  margin: 0 0 4px;
+}
+
+.ms-target {
+  font-weight: 600;
+}
+
+.ms-month {
+  opacity: 0.9;
+}
+
+.ms-camp {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+.ms-camp input[type='number'] {
+  margin-left: 6px;
+  width: 8rem;
+  color: var(--eso-text-bright);
+  background: var(--eso-bg-input);
+  border: 1px solid var(--eso-border);
+}
+
+.ms-camp button {
+  font: inherit;
+  color: var(--eso-text);
+  background: var(--eso-bg-panel-alt);
+  border: 1px solid var(--eso-border);
+  cursor: pointer;
+}

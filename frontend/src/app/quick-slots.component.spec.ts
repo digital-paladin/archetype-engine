@@ -33,6 +33,9 @@ function entry() {
     calories: 0,
     waterOz: 16,
     consumedAt: '2026-12-05T18:00:00.000Z',
+    mealQuality: null as 'clean' | 'dirty' | 'flexible' | null,
+    mealWeight: null as 0.5 | 1 | null,
+    mealQualitySuggestion: null as 'dirty' | null,
   };
 }
 
@@ -97,6 +100,7 @@ describe('QuickSlotsComponent', () => {
     tile.click();
     const posted = httpMock.expectOne(req => req.method === 'POST' && req.url.includes('/consume'));
     expect(posted.request.body.portionMultiplier).toBe(1);
+    expect(posted.request.body.mealQuality).toBeUndefined();
     expect(posted.request.body.idempotencyKey).toEqual(expect.any(String));
     posted.flush(consumeBody());
     flushGets();
@@ -161,6 +165,47 @@ describe('QuickSlotsComponent', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="recent-consumables"]')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('[data-testid="recent-empty"]')?.textContent)
       .toContain('No recent foods, drinks, or supplements.');
+  });
+
+  function flushLog(logged: ReturnType<typeof entry> = entry()): void {
+    const pending = httpMock.match(req => req.method === 'GET');
+    for (const req of pending) {
+      if (req.request.url.includes('/recent')) req.flush({ success: true, limit: 20, items: [] });
+      else if (req.request.url.includes('/templates')) req.flush({ success: true, templates: [slot()] });
+      else req.flush({ success: true, date: '2026-12-05', entries: [logged], proteinGrams: 0, mealCount: 0, hydrationOz: 16 });
+    }
+    fixture.detectChanges();
+  }
+
+  it('marks a logged line dirty in one tap and can mark that meal as half', () => {
+    const root: HTMLElement = fixture.nativeElement;
+    (root.querySelector('[data-testid="meal-dirty"]') as HTMLButtonElement).click();
+    const patched = httpMock.expectOne(req => req.method === 'PATCH' && req.url.includes('/api/consume/entry-1'));
+    expect(patched.request.body.mealQuality).toBe('dirty');
+    expect(patched.request.body.mealHalf).toBe(false);
+    expect(patched.request.body.xp).toBeUndefined();
+    patched.flush({ success: true, entry: { ...entry(), mealQuality: 'dirty', mealWeight: 1 } });
+    const dirty = { ...entry(), mealQuality: 'dirty' as const, mealWeight: 1 as const };
+    flushLog(dirty);
+
+    (root.querySelector('[data-testid="meal-half"]') as HTMLButtonElement).click();
+    const half = httpMock.expectOne(req => req.method === 'PATCH' && req.url.includes('/api/consume/entry-1'));
+    expect(half.request.body).toMatchObject({ mealQuality: 'dirty', mealHalf: true });
+    half.flush({ success: true, entry: { ...entry(), mealQuality: 'dirty', mealWeight: 0.5 } });
+    flushLog({ ...entry(), mealQuality: 'dirty', mealWeight: 0.5 });
+    expect(root.querySelector('[data-testid="consumption-log"]')?.textContent).toContain('dirty · half meal');
+  });
+
+  it('shows a dirty suggestion without selecting it', () => {
+    fixture.componentInstance.entries.set([{
+      ...entry(),
+      itemName: 'French fries',
+      mealQualitySuggestion: 'dirty',
+    }]);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('[data-testid="meal-suggestion"]')?.textContent).toContain('Flags suggest dirty');
+    expect(root.querySelector('[data-testid="meal-dirty"]')?.getAttribute('aria-pressed')).toBe('false');
   });
 
   it('saves a logged entry as a quick slot', () => {

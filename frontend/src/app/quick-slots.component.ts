@@ -2,6 +2,7 @@ import { Component, OnDestroy, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { environment } from '../environments/environment';
+import { chicagoCivilDate } from './chicago-date';
 import { RecentConsumablesComponent } from './recent-consumables.component';
 
 const SLOT_LIMIT = 8;
@@ -27,6 +28,8 @@ export interface QuickSlotTemplate {
   payload: IngredientPayload;
 }
 
+type MealQuality = 'clean' | 'dirty' | 'flexible';
+
 interface ConsumptionEntry {
   id: string;
   itemName: string;
@@ -34,6 +37,9 @@ interface ConsumptionEntry {
   calories: number;
   waterOz: number;
   consumedAt: string;
+  mealQuality?: MealQuality | null;
+  mealWeight?: 0.5 | 1 | null;
+  mealQualitySuggestion?: 'dirty' | null;
 }
 
 interface EffectApplied {
@@ -64,7 +70,7 @@ interface ToastState {
   template: `
     <section class="qs-panel eso-panel" data-testid="quick-slots">
       <h3 class="eso-panel-title">Quick slots</h3>
-      <p class="qs-hint">One tap logs a saved portion. Hold a slot, or use Options, for half, double, edit, or unpin.</p>
+      <p class="qs-hint">One tap logs a saved portion. Hold a slot, or use Options, for half, double, edit, or unpin. Marking a logged line clean, dirty, or flexible is optional.</p>
 
       @if (loadError()) {
         <p class="qs-empty" data-testid="quick-slots-error">Quick slots are unavailable.</p>
@@ -139,6 +145,15 @@ interface ToastState {
               <li class="qs-entry" [attr.data-entry-id]="entry.id">
                 <span class="qs-entry-name">{{ entry.itemName }}</span>
                 <span class="qs-entry-meta">{{ entryMeta(entry) }}</span>
+                <span class="qs-quality" role="group" [attr.aria-label]="'Meal mark for ' + entry.itemName">
+                  <button type="button" data-testid="meal-clean" [class.is-on]="entry.mealQuality === 'clean'" [attr.aria-pressed]="entry.mealQuality === 'clean'" (click)="mark(entry, 'clean')">Clean</button>
+                  <button type="button" data-testid="meal-dirty" [class.is-on]="entry.mealQuality === 'dirty'" [attr.aria-pressed]="entry.mealQuality === 'dirty'" (click)="mark(entry, 'dirty')">Dirty</button>
+                  <button type="button" data-testid="meal-flexible" [class.is-on]="entry.mealQuality === 'flexible'" [attr.aria-pressed]="entry.mealQuality === 'flexible'" (click)="mark(entry, 'flexible')">Flexible</button>
+                  <button type="button" data-testid="meal-half" [class.is-on]="entry.mealWeight === 0.5" [disabled]="!entry.mealQuality" [attr.aria-pressed]="entry.mealWeight === 0.5" (click)="toggleHalf(entry)">Half meal</button>
+                </span>
+                @if (entry.mealQualitySuggestion === 'dirty' && entry.mealQuality !== 'dirty') {
+                  <span class="qs-entry-meta" data-testid="meal-suggestion">Flags suggest dirty. Your tap wins.</span>
+                }
                 <button type="button" data-testid="save-quick-slot" (click)="saveEntry(entry)">Save as quick slot</button>
               </li>
             }
@@ -322,11 +337,38 @@ export class QuickSlotsComponent implements OnDestroy {
     });
   }
 
+  mark(entry: ConsumptionEntry, quality: MealQuality): void {
+    const clearing = entry.mealQuality === quality;
+    this.http.patch(`${environment.apiUrl}/api/consume/${entry.id}`, {
+      date: this.today(),
+      mealQuality: clearing ? null : quality,
+      ...(clearing ? {} : { mealHalf: entry.mealWeight === 0.5 }),
+    }).subscribe({
+      next: () => this.refresh(),
+      error: () => this.showToast({ summary: "Couldn't mark that meal.", pop: '', entryId: null, date: this.today() }),
+    });
+  }
+
+  toggleHalf(entry: ConsumptionEntry): void {
+    if (!entry.mealQuality) return;
+    this.http.patch(`${environment.apiUrl}/api/consume/${entry.id}`, {
+      date: this.today(),
+      mealQuality: entry.mealQuality,
+      mealHalf: entry.mealWeight !== 0.5,
+    }).subscribe({
+      next: () => this.refresh(),
+      error: () => this.showToast({ summary: "Couldn't mark that meal.", pop: '', entryId: null, date: this.today() }),
+    });
+  }
+
   entryMeta(entry: ConsumptionEntry): string {
     const bits = [];
     if (entry.waterOz > 0) bits.push(`${formatNum(entry.waterOz)} oz`);
     if (entry.protein > 0) bits.push(`${formatNum(entry.protein)}g protein`);
     if (entry.calories > 0) bits.push(`${formatNum(entry.calories)} kcal`);
+    if (entry.mealQuality) {
+      bits.push(entry.mealWeight === 0.5 ? `${entry.mealQuality} · half meal` : entry.mealQuality);
+    }
     return bits.join(' · ');
   }
 
@@ -366,7 +408,7 @@ export class QuickSlotsComponent implements OnDestroy {
   }
 
   private today(): string {
-    return new Date().toLocaleDateString('en-CA');
+    return chicagoCivilDate();
   }
 }
 

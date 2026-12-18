@@ -39,6 +39,9 @@ export interface TemplateConsumeInput {
   portionMultiplier?: unknown;
   consumedAt?: unknown;
   clientDate?: unknown;
+  /** Optional. A quick-slot tap that omits this does not mark the meal. */
+  mealQuality?: unknown;
+  mealHalf?: unknown;
 }
 
 export interface TemplateProgress {
@@ -448,11 +451,14 @@ export async function consumeTemplate(
   const portion = readPortion(body.portionMultiplier);
   const scaled = scalePayload(template.payload, portion);
   const now = options.now ?? new Date();
-  const logged = await logConsumption(userId, inputFromPayload(scaled, {
+  const extra: ConsumptionInput = {
     idempotencyKey: body.idempotencyKey.trim(),
     consumedAt: typeof body.consumedAt === 'string' ? body.consumedAt : undefined,
     clientDate: typeof body.clientDate === 'string' ? body.clientDate : undefined,
-  }), {
+  };
+  if (body.mealQuality !== undefined) extra.mealQuality = body.mealQuality as ConsumptionInput['mealQuality'];
+  if (body.mealHalf !== undefined) extra.mealHalf = body.mealHalf as ConsumptionInput['mealHalf'];
+  const logged = await logConsumption(userId, inputFromPayload(scaled, extra), {
     notifySystem: false,
     authKind: 'user',
     now,

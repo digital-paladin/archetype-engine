@@ -42,6 +42,13 @@ export interface FoodLogItem {
   notes?: string;
   buffValue?: string;
   dietFlags?: string[];
+  /**
+   * Player's meal tap. Absent means this line is an item, not a meal.
+   * Never filled in from diet flags.
+   */
+  mealQuality?: 'clean' | 'dirty' | 'flexible';
+  /** 0.5 when the player marked the meal as half. Absent or 1 is a full meal. */
+  mealWeight?: 0.5 | 1;
   editedAt?: string;
   edits?: FoodLogEdit[];
   /** Wall-clock time the row was written. Undo uses this, not the meal's consumedAt. */
