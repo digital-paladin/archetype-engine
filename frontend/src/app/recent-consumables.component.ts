@@ -2,6 +2,7 @@ import { Component, EventEmitter, OnDestroy, Output, inject, signal } from '@ang
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { environment } from '../environments/environment';
+import { chicagoCivilDate } from './chicago-date';
 
 const TOAST_MS = 5000;
 
@@ -268,7 +269,7 @@ export class RecentConsumablesComponent implements OnDestroy {
   }
 
   private today(): string {
-    return new Date().toLocaleDateString('en-CA');
+    return chicagoCivilDate();
   }
 }
 

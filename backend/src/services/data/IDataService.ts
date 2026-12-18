@@ -42,6 +42,19 @@ export interface FoodLogItem {
   notes?: string;
   buffValue?: string;
   dietFlags?: string[];
+  /**
+   * Player's meal tap. Absent means this line is an item, not a meal.
+   * Never filled in from diet flags.
+   */
+  mealQuality?: 'clean' | 'dirty' | 'flexible';
+  /** Fraction of one meal, from 0.0001 to 1. Older rows may say mealWeight instead. */
+  mealShare?: number;
+  /** @deprecated Read as mealShare. Written by the first draft of this split. */
+  mealWeight?: number;
+  /** Items on this one plate. Marked items are the split; the line tap is not added again. */
+  mealItems?: Array<{ name: string; quality?: 'clean' | 'dirty' | 'flexible' | null; share?: number | null }>;
+  /** Structured ingredient keys copied from a quick slot. Hint only. */
+  ingredientFlags?: string[];
   editedAt?: string;
   edits?: FoodLogEdit[];
   /** Wall-clock time the row was written. Undo uses this, not the meal's consumedAt. */

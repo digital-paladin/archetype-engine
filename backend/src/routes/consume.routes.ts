@@ -20,6 +20,8 @@ import {
   parseRecentLimit,
   relogRecentConsumable,
 } from '../services/recentConsumables.service';
+import { MealSplitError, presentSettings, readMealSplit, saveMealSplitSettings } from '../services/mealSplit.service';
+import { MealSplitSettingsError } from '../services/mealSplit.store';
 import { emitToUser } from '../realtime/userEmit';
 
 const router = Router();
@@ -34,12 +36,41 @@ function userIdOf(req: Request): string | null {
 }
 
 function sendFailure(res: Response, error: unknown, label: string) {
-  if (error instanceof ConsumptionError) {
+  if (error instanceof ConsumptionError || error instanceof MealSplitError || error instanceof MealSplitSettingsError) {
     return res.status(error.status).json({ success: false, error: error.code, message: error.message });
   }
   console.error(label, error);
   return res.status(500).json({ success: false, error: 'Failed to persist to database' });
 }
+
+// GET /api/consume/meal-split?date=YYYY-MM-DD
+// Week is the main window (Sunday–Saturday, America/Chicago). Month is the rollup.
+// Unmarked items are not meals. Flexible meals are excluded from the share.
+// xpApplied is always empty.
+router.get('/meal-split', async (req: Request, res: Response) => {
+  const userId = userIdOf(req);
+  if (!userId) return res.status(401).json({ success: false, error: 'Missing user' });
+  const date = typeof req.query.date === 'string' ? req.query.date : undefined;
+  try {
+    const split = await readMealSplit(userId, date);
+    return res.json({ success: true, ...split });
+  } catch (error) {
+    return sendFailure(res, error, '[CONSUME] Meal split failed:');
+  }
+});
+
+// PUT /api/consume/meal-split/settings
+// campCleanTargetPct null means camp uses 90. The row is not written until this table exists.
+router.put('/meal-split/settings', async (req: Request, res: Response) => {
+  const userId = userIdOf(req);
+  if (!userId) return res.status(401).json({ success: false, error: 'Missing user' });
+  try {
+    const saved = await saveMealSplitSettings(userId, req.body ?? {});
+    return res.json({ success: true, ...presentSettings(saved) });
+  } catch (error) {
+    return sendFailure(res, error, '[CONSUME] Meal split settings failed:');
+  }
+});
 
 // GET /api/consume/templates
 // Pinned slots first, then use_count, then last_used_at.
@@ -90,9 +121,9 @@ router.delete('/templates/:id', async (req: Request, res: Response) => {
 });
 
 // POST /api/consume/templates/:id/consume
-// Body: { idempotencyKey, portionMultiplier?: 0.5 | 1 | 2, consumedAt?, clientDate? }
-// Writes a normal consumption entry. A repeated idempotencyKey does not log twice
-// and does not increment use_count. XP is not awarded.
+// Body: { idempotencyKey, portionMultiplier?: 0.5 | 1 | 2, consumedAt?, clientDate?, mealQuality?, mealHalf? }
+// Writes a normal consumption entry. mealQuality is optional and is not saved on the slot.
+// A repeated idempotencyKey does not log twice and does not increment use_count. XP is not awarded.
 router.post('/templates/:id/consume', async (req: Request, res: Response) => {
   const userId = userIdOf(req);
   if (!userId) return res.status(401).json({ success: false, error: 'Missing user' });
@@ -218,7 +249,9 @@ router.patch('/:id', async (req: Request, res: Response) => {
 
 // POST /api/consume
 // Body: itemName, protein, calories, buffValue, plus optional waterOz, caffeineMg,
-// addedSugarG, alcohol { volumeOz, abvPercent }, supplements[], consumedAt, clientDate.
+// addedSugarG, alcohol { volumeOz, abvPercent }, supplements[], consumedAt, clientDate,
+// mealQuality? (clean | dirty | flexible), mealHalf?.
+// Omitting mealQuality leaves the line unmarked. XP is not awarded.
 // Alcohol sets abstinencePrompt and does not change ACM item 0 or the streak.
 router.post('/', async (req: Request, res: Response) => {
   const userId = (req as Request & { userId?: string }).userId;

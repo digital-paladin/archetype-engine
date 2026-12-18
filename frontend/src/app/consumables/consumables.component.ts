@@ -925,7 +925,7 @@ export class ConsumablesComponent implements OnInit {
       protein:   item.protein,
       calories:  item.calories,
       buffValue: item.buffValue,
-      clientDate: new Date().toLocaleDateString('en-CA'),
+      clientDate: new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }),
       ...(item.waterOz !== undefined && { waterOz: item.waterOz }),
       ...(item.caffeineMg !== undefined && { caffeineMg: item.caffeineMg }),
       ...(item.addedSugarG !== undefined && { addedSugarG: item.addedSugarG }),

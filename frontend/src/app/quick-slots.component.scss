@@ -27,6 +27,7 @@
 .qs-menu button,
 .qs-edit button,
 .qs-entry button,
+.qs-quality button,
 .qs-toast button {
   font: inherit;
   color: var(--eso-text);
@@ -93,12 +94,21 @@
 }
 
 .qs-edit,
-.qs-entry {
+.qs-entry,
+.qs-quality {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
   margin: 8px 0;
+}
+
+.qs-quality {
+  margin: 0;
+}
+
+.qs-quality button.is-on {
+  border-color: var(--eso-gold);
 }
 
 .qs-edit input {
