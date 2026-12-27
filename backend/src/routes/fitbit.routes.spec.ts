@@ -61,6 +61,7 @@ jest.mock('../middleware/auth.middleware', () => ({
 import express from 'express';
 import request from 'supertest';
 import { FITBIT_WEB_API_SHUTDOWN } from '../services/fitbitDataSource';
+import { GoogleHealthReconnectError } from '../services/googleHealthReconnect';
 import router from './fitbit.routes';
 
 function app() {
@@ -388,6 +389,32 @@ describe('fitbit routes provider switch', () => {
       entry_date: '2026-10-18',
       hydration_oz: 16,
     });
+  });
+
+  it('returns reconnect required instead of 500 when Google Health refresh is invalid_grant', async () => {
+    mockGoogle.isConfigured.mockReturnValue(true);
+    mockGoogle.hasTokens.mockResolvedValue(true);
+    mockGoogle.getFoodLog.mockRejectedValue(new GoogleHealthReconnectError());
+    mockGoogle.getVitals.mockRejectedValue(new GoogleHealthReconnectError());
+    mockGoogle.getSleepData.mockRejectedValue(new GoogleHealthReconnectError());
+    mockGoogle.getActivities.mockRejectedValue(new GoogleHealthReconnectError());
+
+    const nutrition = await request(app()).get('/api/fitbit/nutrition/today?date=2026-10-18');
+    const vitals = await request(app()).get('/api/fitbit/vitals/today?date=2026-10-18');
+    const sleep = await request(app()).get('/api/fitbit/sleep/today?date=2026-10-18');
+    const activities = await request(app()).get('/api/fitbit/activities/today?date=2026-10-18');
+
+    for (const res of [nutrition, vitals, sleep, activities]) {
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        success: false,
+        error: 'Google Health authorization expired or was revoked. Connect again.',
+        needsReconnect: true,
+        requiresAuth: true,
+        code: 'GOOGLE_HEALTH_RECONNECT_REQUIRED',
+      });
+    }
+    expect(mockUpsertJournal).not.toHaveBeenCalled();
   });
 
   it('returns 503 before credentials exist instead of calling either API', async () => {

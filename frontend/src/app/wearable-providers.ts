@@ -27,6 +27,7 @@ export interface WearableProvider {
 export interface WearableStatusSnapshot {
   configured: boolean | null;
   connected: boolean | null;
+  needsReconnect?: boolean | null;
 }
 
 export const WEARABLE_PROVIDERS: readonly WearableProvider[] = [
@@ -122,6 +123,7 @@ export function wearableStatusLabel(status: WearableStatusSnapshot | null): stri
   if (!status || (status.configured === null && status.connected === null)) {
     return 'Status unavailable';
   }
+  if (status.needsReconnect) return 'Reconnect required';
   if (status.connected) return 'Connected';
   if (status.configured === false) return 'Not configured';
   return 'Not connected';

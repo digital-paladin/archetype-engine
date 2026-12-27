@@ -43,6 +43,7 @@ describe('wearable providers', () => {
     expect(wearableStatusLabel(null)).toBe('Status unavailable');
     expect(wearableStatusLabel({ configured: null, connected: null })).toBe('Status unavailable');
     expect(wearableStatusLabel({ configured: true, connected: true })).toBe('Connected');
+    expect(wearableStatusLabel({ configured: true, connected: false, needsReconnect: true })).toBe('Reconnect required');
     expect(wearableStatusLabel({ configured: true, connected: false })).toBe('Not connected');
     expect(wearableStatusLabel({ configured: false, connected: false })).toBe('Not configured');
     expect(wearableStatusLabel({ configured: false, connected: true })).toBe('Connected');

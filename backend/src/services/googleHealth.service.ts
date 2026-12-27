@@ -15,6 +15,10 @@ import {
   WearableSleepData,
   WearableTokens,
 } from './wearable.types';
+import {
+  GoogleHealthReconnectError,
+  isGoogleHealthReconnectError,
+} from './googleHealthReconnect';
 
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -267,6 +271,32 @@ export class GoogleHealthService implements IWearableService {
     return !!t?.access_token;
   }
 
+  /**
+   * Integrations status. An expired access token is refreshed here so a dead
+   * refresh token shows Reconnect required instead of Connected.
+   */
+  async connectionStatus(userId: string): Promise<{ connected: boolean; needsReconnect: boolean }> {
+    let tokens: WearableTokens | null;
+    try {
+      tokens = await getDataService().getWearableTokens(userId, 'google');
+    } catch {
+      return { connected: false, needsReconnect: false };
+    }
+    if (!tokens?.access_token) return { connected: false, needsReconnect: false };
+    if (Date.now() < tokens.expires_at) return { connected: true, needsReconnect: false };
+    try {
+      await this.doRefresh(tokens, userId);
+      return { connected: true, needsReconnect: false };
+    } catch (err) {
+      if (isGoogleHealthReconnectError(err)) {
+        return { connected: false, needsReconnect: true };
+      }
+      // Network or Google outage: keep the stored connection rather than
+      // telling the player to reconnect.
+      return { connected: true, needsReconnect: false };
+    }
+  }
+
   /** @deprecated Prefer parseGoogleSleep. Kept so existing parser tests call the service. */
   parseSleep(data: { dataPoints?: unknown[] } | null | undefined, dateStr: string): WearableSleepData {
     return parseGoogleSleep(data as never, dateStr);
@@ -285,6 +315,7 @@ export class GoogleHealthService implements IWearableService {
     try {
       return { value: await run() };
     } catch (err) {
+      if (isGoogleHealthReconnectError(err)) throw err;
       const message = err instanceof Error ? err.message : String(err);
       console.warn(`[GOOGLE-HEALTH] ${label} skipped: ${message}`);
       return { value: null, error: message };
@@ -294,6 +325,9 @@ export class GoogleHealthService implements IWearableService {
   /** A fully denied or fully failed fan-out must not look like a real zero day. */
   private assertSome(label: string, parts: Array<{ error?: string }>): void {
     if (parts.some(part => part.error == null)) return;
+    if (parts.some(part => isGoogleHealthReconnectError({ message: part.error }))) {
+      throw new GoogleHealthReconnectError();
+    }
     const denied = parts.some(part => (part.error || '').includes('403'));
     if (denied) {
       throw new Error(`Google Health API error: 403 (${label} scope not authorized — re-authorize at /api/google-health/connect-url)`);
@@ -409,7 +443,14 @@ export class GoogleHealthService implements IWearableService {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body:    body.toString(),
     });
-    if (!res.ok) throw new Error(`Google Health token refresh failed: ${await res.text()}`);
+    if (!res.ok) {
+      const failure = await readRefreshFailure(res);
+      console.error(`[GOOGLE-HEALTH] token refresh HTTP ${res.status} error=${failure.error || 'unknown'}`);
+      if (failure.error === 'invalid_grant' || res.status === 401) {
+        throw new GoogleHealthReconnectError();
+      }
+      throw new Error(`Google Health token refresh failed: ${res.status}`);
+    }
     const data = await res.json() as {
       access_token: string;
       refresh_token?: string;
@@ -433,4 +474,14 @@ export class GoogleHealthService implements IWearableService {
 
 function first<T>(rows: T[] | null | undefined): T | null {
   return rows && rows.length > 0 ? rows[0] : null;
+}
+
+async function readRefreshFailure(res: Response): Promise<{ error: string }> {
+  const text = await res.text();
+  try {
+    const parsed = JSON.parse(text) as { error?: unknown };
+    return { error: typeof parsed.error === 'string' ? parsed.error : '' };
+  } catch {
+    return { error: text.toLowerCase().includes('invalid_grant') ? 'invalid_grant' : '' };
+  }
 }

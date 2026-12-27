@@ -13,6 +13,7 @@ export interface WearableProviderRaw {
   configured?: boolean;
   connected?: boolean;
   connectPath?: string;
+  needsReconnect?: boolean;
 }
 
 export interface WearableStatusResponse {
@@ -25,6 +26,7 @@ export interface WearableProviderStatus {
   configured: boolean | null;
   connected: boolean | null;
   connectPath: string;
+  needsReconnect: boolean | null;
 }
 
 interface ConnectUrlResponse {
@@ -90,6 +92,7 @@ export class WearableConnectService {
       configured: typeof raw?.configured === 'boolean' ? raw.configured : null,
       connected: typeof raw?.connected === 'boolean' ? raw.connected : null,
       connectPath: raw?.connectPath || provider.connectPath,
+      needsReconnect: typeof raw?.needsReconnect === 'boolean' ? raw.needsReconnect : null,
     };
   }
 }

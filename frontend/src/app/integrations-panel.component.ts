@@ -389,12 +389,12 @@ export class IntegrationsPanelComponent implements OnInit {
     this.wearableRows.update((rows) => rows.map((row) => {
       const status = byId.get(row.id);
       const snapshot = status
-        ? { configured: status.configured, connected: status.connected }
+        ? { configured: status.configured, connected: status.connected, needsReconnect: status.needsReconnect }
         : null;
       return {
         ...row,
         connectPath: status?.connectPath || row.connectPath,
-        connected: !!status?.connected,
+        connected: !!status?.connected && !status?.needsReconnect,
         statusLabel: wearableStatusLabel(snapshot),
       };
     }));

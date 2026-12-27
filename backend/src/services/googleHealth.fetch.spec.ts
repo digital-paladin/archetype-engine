@@ -9,6 +9,7 @@ jest.mock('./data/dataService', () => ({
 }));
 
 import { GoogleHealthService } from './googleHealth.service';
+import { GoogleHealthReconnectError } from './googleHealthReconnect';
 
 describe('GoogleHealthService fetches', () => {
   const originalFetch = global.fetch;
@@ -98,5 +99,46 @@ describe('GoogleHealthService fetches', () => {
       access_token: 'access-2',
       refresh_token: 'refresh-1',
     }));
+  });
+
+  it('turns an invalid_grant refresh into a reconnect error and does not log token bodies', async () => {
+    mockGetWearableTokens.mockResolvedValue({
+      access_token: 'access-1',
+      refresh_token: 'refresh-1',
+      expires_at: Date.now() - 1000,
+    });
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    fetchMock.mockImplementation(async (url: string) => {
+      if (String(url).includes('oauth2.googleapis.com/token')) {
+        return jsonResponse({
+          error: 'invalid_grant',
+          error_description: 'Token has been expired or revoked.',
+        }, 400);
+      }
+      return jsonResponse({ dataPoints: [] });
+    });
+
+    await expect(new GoogleHealthService().getFoodLog('2026-10-18', 'user-1'))
+      .rejects.toBeInstanceOf(GoogleHealthReconnectError);
+
+    const logged = errorSpy.mock.calls.map(call => call.join(' ')).join('\n');
+    expect(logged).toContain('invalid_grant');
+    expect(logged).not.toContain('refresh-1');
+    expect(logged).not.toContain('Token has been expired or revoked.');
+    errorSpy.mockRestore();
+  });
+
+  it('reports reconnect required when the stored refresh token is dead', async () => {
+    mockGetWearableTokens.mockResolvedValue({
+      access_token: 'access-1',
+      refresh_token: 'refresh-1',
+      expires_at: Date.now() - 1000,
+    });
+    fetchMock.mockResolvedValue(jsonResponse({ error: 'invalid_grant' }, 400));
+
+    await expect(new GoogleHealthService().connectionStatus('user-1')).resolves.toEqual({
+      connected: false,
+      needsReconnect: true,
+    });
   });
 });

@@ -20,9 +20,10 @@ const googleHealth = new GoogleHealthService();
  */
 router.get('/status', authMiddleware, async (req: Request, res: Response) => {
   const userId = (req as any).userId as string;
-  const [ouraConnected, googleConnected, fitbitTokens] = await Promise.all([
+  try {
+  const [ouraConnected, googleStatus, fitbitTokens] = await Promise.all([
     oura.hasTokens(userId),
-    googleHealth.hasTokens(userId),
+    googleHealth.connectionStatus(userId),
     getDataService().getFitbitTokens(userId).catch(() => null),
   ]);
 
@@ -37,7 +38,8 @@ router.get('/status', authMiddleware, async (req: Request, res: Response) => {
       },
       google: {
         configured: googleHealth.isConfigured(),
-        connected: googleConnected,
+        connected: googleStatus.connected,
+        needsReconnect: googleStatus.needsReconnect,
         connectPath: '/api/google-health/connect-url',
         label: 'Fitbit / Pixel Watch (Google Health)',
       },
@@ -56,6 +58,10 @@ router.get('/status', authMiddleware, async (req: Request, res: Response) => {
       },
     },
   });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Wearable status failed';
+    res.status(500).json({ success: false, error: msg });
+  }
 });
 
 router.get('/sleep/today', authMiddleware, async (req: Request, res: Response) => {

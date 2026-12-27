@@ -52,6 +52,7 @@ import { ConsolidationService } from './services/consolidation.service';
 import { CONSOLIDATION_CRON_EXPR } from './services/consolidationSchedule';
 import { runNightlyWearableSleepSync } from './services/nightlyWearableSync';
 import { schedule as cronSchedule } from 'node-cron';
+import { caughtErrorMessage } from './utils/caughtError';
 
 // Load environment variables
 dotenv.config();
@@ -300,6 +301,13 @@ httpServer.listen(PORT_NUMBER, '0.0.0.0', () => {
   });
   console.log('[CRON] 📅 System quest expiry sweep scheduled every minute');
 }
+
+// Express 4 does not catch rejected promises from async handlers. A thrown
+// PostgREST object used to become ERR_UNHANDLED_REJECTION and kill the process,
+// which dropped CORS headers and returned 502 to the browser.
+process.on('unhandledRejection', (reason) => {
+  console.error(`[UNHANDLED REJECTION] ${caughtErrorMessage(reason)}`);
+});
 
 // Graceful shutdown
 process.on('SIGTERM', () => {

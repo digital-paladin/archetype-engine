@@ -14,7 +14,7 @@ import { ConsumablesComponent } from './consumables/consumables.component';
 import { AbilityHotbarComponent } from './ability-hotbar.component';
 import { ActivitySessionPanelComponent } from './activity-session-panel.component';
 import { SleepPanelComponent, SleepDayData, ActivitySummary, VitalsData } from './sleep-panel.component';
-import { FoodLogPanelComponent, FoodLog } from './food-log-panel.component';
+import { FoodLogPanelComponent, FoodLog, FoodLogLoadState } from './food-log-panel.component';
 import { ActivityFeedComponent } from './activity-feed.component';
 import { AcmPanelComponent } from './acm-panel.component';
 import { QuestsPanelComponent } from './quests-panel.component';
@@ -429,7 +429,7 @@ const NAV_TABS: { id: PanelId; icon: string; label: string }[] = [
           <!-- ── Nutrition Panel ── -->
           <ng-container *ngIf="activePanel() === 'nutrition'">
             <app-quick-slots></app-quick-slots>
-            <app-food-log-panel [food]="foodData()" [vitals]="vitalsData()"></app-food-log-panel>
+            <app-food-log-panel [food]="foodData()" [vitals]="vitalsData()" [foodState]="foodLoadState()"></app-food-log-panel>
           </ng-container>
 
           <!-- ── Quests Panel ── -->
@@ -539,6 +539,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   storedVitals        = signal<{ hrvMs: number | null; restingHr: number | null; spo2Pct: number | null; source: string | null } | null>(null);
   vitalsData          = signal<VitalsData | null>(null);
   foodData            = signal<FoodLog | null>(null);
+  foodLoadState       = signal<FoodLogLoadState>('loading');
   selectedDate        = signal(new Date().toLocaleDateString('en-CA'));
   xpProjectionService = inject(XpProjectionService);
   socketService = inject(SocketService);
@@ -734,18 +735,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
     // Nutrition — food log + macros
     console.log(`[Dashboard] Fetching food log for local date: ${localDate}`);
-    this.http.get<{ success: boolean } & FoodLog>(
-      `${environment.apiUrl}/api/fitbit/nutrition/today?date=${localDate}`
-    ).subscribe({
-      next: (res) => {
-        if (res.success) {
-          const { success, ...food } = res;
-          this.foodData.set(food as FoodLog);
-          console.log(`[Dashboard] Food log loaded: ${food.entries.length} entries, ${food.totals.protein}g protein`);
-        }
-      },
-      error: () => { /* Non-fatal */ }
-    });
+    this.loadFoodLog(localDate);
   }
 
   private boundNavigateToPanel!: EventListener;
@@ -790,6 +780,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   private fetchFitbitForDate(date: string): void {
     this.sleepData.set(null);
     this.foodData.set(null);
+    this.foodLoadState.set('loading');
     this.vitalsData.set(null);
     this.activitiesData.set(null);
 
@@ -803,18 +794,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
       error: () => { /* Non-fatal */ }
     });
 
-    this.http.get<{ success: boolean } & FoodLog>(
-      `${environment.apiUrl}/api/fitbit/nutrition/today?date=${date}`
-    ).subscribe({
-      next: (res) => {
-        if (res.success) {
-          const { success, ...food } = res;
-          this.foodData.set(food as FoodLog);
-          console.log(`[Dashboard] Nutrition loaded for ${date}: ${food.entries.length} entries`);
-        }
-      },
-      error: () => { /* Non-fatal */ }
-    });
+    this.loadFoodLog(date);
 
     this.http.get<any>(`${environment.apiUrl}/api/fitbit/vitals/today?date=${date}`).subscribe({
       next: (res) => {
@@ -828,6 +808,33 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
     // Today records XP. Any other day is a read, so browsing history does not back-pay.
     this.loadActivities(date);
+  }
+
+  private loadFoodLog(date: string): void {
+    this.foodData.set(null);
+    this.foodLoadState.set('loading');
+    this.http.get<{
+      success: boolean;
+      needsReconnect?: boolean;
+      requiresAuth?: boolean;
+      code?: string;
+    } & Partial<FoodLog>>(
+      `${environment.apiUrl}/api/fitbit/nutrition/today?date=${date}`
+    ).subscribe({
+      next: (res) => {
+        if (res.success) {
+          const { success: _success, needsReconnect: _needs, requiresAuth: _auth, code: _code, ...food } = res;
+          this.foodData.set(food as FoodLog);
+          this.foodLoadState.set('ready');
+          console.log(`[Dashboard] Food log loaded: ${food.entries?.length ?? 0} entries, ${food.totals?.protein ?? 0}g protein`);
+          return;
+        }
+        this.foodLoadState.set(foodFailureState(res));
+      },
+      error: (err) => {
+        this.foodLoadState.set(foodFailureState(err?.error ?? err));
+      },
+    });
   }
 
   /**
@@ -1014,4 +1021,15 @@ export class DashboardComponent implements OnInit, OnDestroy {
     this.authService.logout();
     this.router.navigate(['/login']);
   }
+}
+
+function foodFailureState(payload: {
+  needsReconnect?: boolean;
+  requiresAuth?: boolean;
+  code?: string;
+} | null | undefined): FoodLogLoadState {
+  if (payload?.needsReconnect || payload?.requiresAuth || payload?.code === 'GOOGLE_HEALTH_RECONNECT_REQUIRED') {
+    return 'reconnect';
+  }
+  return 'unavailable';
 }
