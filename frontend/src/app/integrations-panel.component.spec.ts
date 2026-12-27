@@ -164,6 +164,26 @@ describe('IntegrationsPanelComponent', () => {
     expect(fitbit.querySelector('#wearable-fitbit-connect')?.textContent).toContain('Connect');
   });
 
+  it('shows Reconnect required when Google Health needs a new grant', () => {
+    fixture.detectChanges();
+    flushLoads({
+      providers: {
+        google: {
+          configured: true,
+          connected: false,
+          needsReconnect: true,
+          connectPath: '/api/google-health/connect-url',
+        },
+      },
+    });
+    fixture.detectChanges();
+
+    const google = section('google');
+    expect(google.querySelector('.status-row')?.textContent).toContain('Reconnect required');
+    expect(google.querySelector('.status-row')?.textContent).not.toContain('Connected');
+    expect(google.querySelector('#wearable-google-connect')?.textContent).toContain('Connect');
+  });
+
   it('Connect starts the shared Oura and Google Health OAuth flows', () => {
     fixture.detectChanges();
     flushLoads({

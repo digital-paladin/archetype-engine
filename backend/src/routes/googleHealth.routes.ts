@@ -69,17 +69,23 @@ router.get('/callback', async (req: Request, res: Response) => {
 
 router.get('/status', authMiddleware, async (req: Request, res: Response) => {
   const userId = (req as any).userId as string;
-  const connected = await googleHealth.hasTokens(userId);
-  res.json({
-    success: true,
-    provider: 'google',
-    configured: googleHealth.isConfigured(),
-    connected,
-    dataSource: fitbitDataSourceMode(),
-    // These scopes are Restricted. See MIGRATION.md before requesting them in production.
-    scopes: GOOGLE_HEALTH_READONLY_SCOPES,
-    restrictedScopes: true,
-  });
+  try {
+    const status = await googleHealth.connectionStatus(userId);
+    res.json({
+      success: true,
+      provider: 'google',
+      configured: googleHealth.isConfigured(),
+      connected: status.connected,
+      needsReconnect: status.needsReconnect,
+      dataSource: fitbitDataSourceMode(),
+      // These scopes are Restricted. See MIGRATION.md before requesting them in production.
+      scopes: GOOGLE_HEALTH_READONLY_SCOPES,
+      restrictedScopes: true,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Google Health status failed';
+    res.status(500).json({ success: false, error: msg });
+  }
 });
 
 export default router;

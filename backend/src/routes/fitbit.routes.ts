@@ -25,6 +25,11 @@ import {
   resolveDailyProvider,
   WearableSourceError,
 } from '../services/fitbitDataSource';
+import {
+  GOOGLE_HEALTH_RECONNECT_MESSAGE,
+  GOOGLE_HEALTH_RECONNECT_REQUIRED,
+  isGoogleHealthReconnectError,
+} from '../services/googleHealthReconnect';
 
 const router = Router();
 const fitbitService = new FitbitService();
@@ -43,6 +48,15 @@ function sendSourceError(res: Response, err: WearableSourceError) {
 }
 
 function sendFetchError(res: Response, err: unknown) {
+  if (isGoogleHealthReconnectError(err)) {
+    return res.status(401).json({
+      success: false,
+      error: GOOGLE_HEALTH_RECONNECT_MESSAGE,
+      needsReconnect: true,
+      requiresAuth: true,
+      code: GOOGLE_HEALTH_RECONNECT_REQUIRED,
+    });
+  }
   const msg = caughtErrorMessage(err);
   if (msg.includes('403')) {
     const authPath = msg.toLowerCase().includes('google')

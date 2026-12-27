@@ -65,6 +65,7 @@ class AcmStub {
 class FoodLogStub {
   @Input() food: unknown;
   @Input() vitals: unknown;
+  @Input() foodState: unknown;
 }
 
 @Component({ selector: 'app-quests-panel', standalone: true, template: '' })

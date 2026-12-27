@@ -23,7 +23,7 @@ describe('WearableConnectService', () => {
   });
 
   it('maps wearable status onto the provider registry', () => {
-    let rows: { id: string; configured: boolean | null; connected: boolean | null; connectPath: string }[] = [];
+    let rows: { id: string; configured: boolean | null; connected: boolean | null; connectPath: string; needsReconnect: boolean | null }[] = [];
     service.status().subscribe((value) => {
       rows = value;
     });
@@ -33,7 +33,7 @@ describe('WearableConnectService', () => {
       success: true,
       providers: {
         oura: { configured: true, connected: false, connectPath: '/api/oura/connect-url' },
-        google: { configured: true, connected: true, connectPath: '/api/google-health/connect-url' },
+        google: { configured: true, connected: true, needsReconnect: false, connectPath: '/api/google-health/connect-url' },
         fitbit: { configured: false, connected: false, connectPath: '/api/fitbit/auth', legacy: true },
         garmin: { configured: false, connected: false, stub: true },
       },
@@ -44,6 +44,7 @@ describe('WearableConnectService', () => {
       configured: true,
       connected: true,
       connectPath: '/api/google-health/connect-url',
+      needsReconnect: false,
     });
     expect(rows[2].configured).toBe(false);
   });

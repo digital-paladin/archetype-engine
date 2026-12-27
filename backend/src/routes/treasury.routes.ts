@@ -1,8 +1,8 @@
 import { Router, Request, Response } from 'express';
-import { randomUUID } from 'crypto';
 import multer from 'multer';
 import { parse as parseCSV } from 'csv-parse/sync';
 import { getDataService } from '../services/data/dataService';
+import { caughtErrorMessage } from '../utils/caughtError';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 const router  = Router();
@@ -14,8 +14,27 @@ function calcTotals(entries: Array<{ category: string; amount: number }>): Recor
   return totals;
 }
 
+function sendTreasuryError(res: Response, err: unknown): Response {
+  const error = caughtErrorMessage(err, 'Treasury request failed');
+  console.error(`[TREASURY] ${error}`);
+  if (res.headersSent) return res;
+  return res.status(500).json({ success: false, error });
+}
+
+function treasuryHandler(
+  handler: (req: Request, res: Response) => Promise<unknown>,
+): (req: Request, res: Response) => Promise<void> {
+  return async (req, res) => {
+    try {
+      await handler(req, res);
+    } catch (err) {
+      sendTreasuryError(res, err);
+    }
+  };
+}
+
 // GET /api/treasury — full spending state for current month + history
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', treasuryHandler(async (req: Request, res: Response) => {
   const userId = (req as any).userId as string;
   const db     = getDataService();
 
@@ -49,10 +68,10 @@ router.get('/', async (req: Request, res: Response) => {
     data: { currentMonth, currency, budgets, transactions, history },
     totals,
   });
-});
+}));
 
 // POST /api/treasury/transactions — add a transaction
-router.post('/transactions', async (req: Request, res: Response) => {
+router.post('/transactions', treasuryHandler(async (req: Request, res: Response) => {
   const userId = (req as any).userId as string;
   const { date, amount, merchant, category, notes } = req.body;
 
@@ -72,10 +91,10 @@ router.post('/transactions', async (req: Request, res: Response) => {
   const totals       = calcTotals(entries);
 
   return res.status(201).json({ success: true, transaction: txn, totals });
-});
+}));
 
 // DELETE /api/treasury/transactions/:id — remove a transaction
-router.delete('/transactions/:id', async (req: Request, res: Response) => {
+router.delete('/transactions/:id', treasuryHandler(async (req: Request, res: Response) => {
   const userId = (req as any).userId as string;
   const db     = getDataService();
 
@@ -87,10 +106,10 @@ router.delete('/transactions/:id', async (req: Request, res: Response) => {
   const totals       = calcTotals(entries);
 
   return res.json({ success: true, totals });
-});
+}));
 
 // PUT /api/treasury/budgets — update monthly budget limits
-router.put('/budgets', async (req: Request, res: Response) => {
+router.put('/budgets', treasuryHandler(async (req: Request, res: Response) => {
   const userId = (req as any).userId as string;
   const { budgets } = req.body as { budgets: Record<string, number> };
   if (!budgets || typeof budgets !== 'object') {
@@ -104,10 +123,10 @@ router.put('/budgets', async (req: Request, res: Response) => {
   const updated  = await db.getTreasurySettings(userId);
 
   return res.json({ success: true, budgets: updated?.budgets ?? merged });
-});
+}));
 
 // POST /api/treasury/import-csv — parse Monarch Money CSV and bulk insert
-router.post('/import-csv', upload.single('file'), async (req: Request, res: Response) => {
+router.post('/import-csv', upload.single('file'), treasuryHandler(async (req: Request, res: Response) => {
   if (!req.file) {
     return res.status(400).json({ success: false, error: 'No file uploaded. Send field name "file".' });
   }
@@ -162,10 +181,10 @@ router.post('/import-csv', upload.single('file'), async (req: Request, res: Resp
   const totals       = calcTotals(entries);
 
   return res.json({ success: true, imported: toImport.length, skipped: skipped.length, totals });
-});
+}));
 
 // POST /api/treasury/rollover — advance to next month (transactions stay in DB for history)
-router.post('/rollover', async (req: Request, res: Response) => {
+router.post('/rollover', treasuryHandler(async (req: Request, res: Response) => {
   const { newMonth } = req.body as { newMonth: string };
   if (!newMonth) {
     return res.status(400).json({ success: false, error: 'newMonth (YYYY-MM string) is required' });
@@ -186,7 +205,7 @@ router.post('/rollover', async (req: Request, res: Response) => {
     archivedMonth: { month: archivedMonth, totals },
     currentMonth: newMonth,
   });
-});
+}));
 
 // ── Monarch Money category → Treasury category mapping ──────────────────────
 const MONARCH_CATEGORY_MAP: Record<string, string> = {

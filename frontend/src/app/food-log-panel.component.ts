@@ -27,6 +27,14 @@ export interface FoodLog {
   goalCalories: number;
 }
 
+export type FoodLogLoadState = 'loading' | 'ready' | 'unavailable' | 'reconnect';
+
+export function foodLogEmptyMessage(state: FoodLogLoadState): string {
+  if (state === 'reconnect') return 'Fitbit / Google Health reconnect required';
+  if (state === 'unavailable' || state === 'ready') return 'No Fitbit food log available';
+  return 'Fetching food log...';
+}
+
 @Component({
   selector: 'app-food-log-panel',
   standalone: true,
@@ -264,7 +272,7 @@ export interface FoodLog {
       <ng-template #noFood>
         <section class="eso-panel macro-card">
           <h3 class="eso-panel-title">🍖 Nutrition — Today</h3>
-          <div class="empty-meals">Fetching food log...</div>
+          <div class="empty-meals">{{ emptyFoodMessage() }}</div>
         </section>
       </ng-template>
 
@@ -731,6 +739,11 @@ export interface FoodLog {
 export class FoodLogPanelComponent implements OnChanges, OnInit, OnDestroy {
   @Input() food: FoodLog | null = null;
   @Input() vitals: VitalsData | null = null;
+  @Input() foodState: FoodLogLoadState = 'loading';
+
+  emptyFoodMessage(): string {
+    return foodLogEmptyMessage(this.foodState);
+  }
 
   private readonly http = inject(HttpClient);
   private fastingTimer: ReturnType<typeof setTimeout> | null = null;
