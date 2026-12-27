@@ -58,11 +58,17 @@ html, body {
   margin: 0;
   padding: 0;
   height: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
   background-color: var(--eso-bg-primary);
   color: var(--eso-text);
   font-family: var(--font-body);
   font-size: 14px;
   line-height: 1.5;
+}
+
+img, video, canvas, svg, table, pre, input, select, textarea {
+  max-width: 100%;
 }
 
 app-root {

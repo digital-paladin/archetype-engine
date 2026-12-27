@@ -145,6 +145,9 @@ import {
   styles: [`
     .sys-window {
       margin: 12px;
+      max-width: 100%;
+      box-sizing: border-box;
+      overflow-wrap: anywhere;
       padding: 22px 22px 28px;
       color: #d7e7ff;
       background:
@@ -158,7 +161,10 @@ import {
       justify-content: space-between;
       gap: 12px;
       align-items: center;
+      flex-wrap: wrap;
+      min-width: 0;
     }
+    .sys-head-meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .sys-card-tags { justify-content: flex-start; gap: 8px; }
     .sys-edited {
       letter-spacing: 0.16em;
@@ -240,11 +246,19 @@ import {
       cursor: pointer;
     }
     .sys-cred input {
-      flex: 1;
+      flex: 1 1 140px;
+      min-width: 0;
+      max-width: 100%;
       background: rgba(0,0,0,0.35);
       color: #fff;
       border: 1px solid rgba(126, 182, 255, 0.4);
       padding: 8px;
+    }
+    .sys-cred li {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
     }
     .sys-token code { display: block; margin: 8px 0; word-break: break-all; color: #fff; font-size: 12px; }
     .sys-cred ul { list-style: none; padding: 0; }
@@ -253,6 +267,11 @@ import {
     .sys-result[data-status="failed"], .sys-result[data-status="expired"] strong { color: #ffb4b4; }
     .sys-error { color: #ffb4b4; }
     .sys-penalty { color: #ffcf9a; font-size: 13px; }
+    @media (max-width: 600px) {
+      .sys-window { margin: 0; padding: 14px 12px 18px; }
+      h2 { font-size: 18px; }
+      .sys-quest-bar { min-width: 0; }
+    }
   `],
 })
 export class SystemWindowComponent implements OnInit, OnDestroy {

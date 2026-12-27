@@ -555,6 +555,16 @@ const ALL_CATEGORIES: { id: PrizeCategory | 'all'; label: string; icon: string }
       border-radius: 7px; color: #c8a84b; font-size: 13px; font-weight: 700; cursor: pointer;
     }
     .btn-submit-add:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    @media (max-width: 600px) {
+      .rewards-panel { padding: 8px 0; max-width: 100%; }
+      .balance-bar { flex-wrap: wrap; }
+      .btn-log-win { margin-left: 0; width: 100%; }
+      .empty-prize-msg, .roll-result { min-width: 0; max-width: 100%; }
+      .deposit-input-row { flex-wrap: wrap; }
+      .deposit-input-row input, .deposit-row input[type="number"] { width: 100%; max-width: 100%; }
+      .form-row-split { flex-direction: column; }
+    }
   `]
 })
 export class RewardsCatalogPanelComponent implements OnInit {

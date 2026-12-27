@@ -415,7 +415,7 @@ const CLASS_META: Record<string, { icon: string; color: string; lore: string }> 
     }
 
     /* ── Mobile: stack quest list above detail pane ── */
-    @media (max-width: 480px) {
+    @media (max-width: 600px) {
       .qj-shell { min-height: unset; }
       .qj-body { flex-direction: column; }
       .qj-left  {

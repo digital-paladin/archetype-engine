@@ -350,6 +350,8 @@ export const ANALYTICS_EMPTY_MSG = 'No XP history in the database yet';
       display: flex;
       flex-direction: column;
       gap: 14px;
+      max-width: 100%;
+      min-width: 0;
     }
 
     .pa-loading {
@@ -932,10 +934,11 @@ export const ANALYTICS_EMPTY_MSG = 'No XP history in the database yet';
       .pa-table-wrap {
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
-        margin: 0 -2px;
-        padding: 0 2px;
+        margin: 0;
+        padding: 0;
+        max-width: 100%;
       }
-      .pa-velocity-table { min-width: 380px; font-size: 9px; }
+      .pa-velocity-table { min-width: 0; width: 100%; font-size: 9px; }
       .pa-velocity-table th,
       .pa-velocity-table td { padding: 4px 5px; white-space: nowrap; }
 

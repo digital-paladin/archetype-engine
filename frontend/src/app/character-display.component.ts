@@ -2,6 +2,7 @@ import { Component, OnInit, OnDestroy, ViewChild, ElementRef, AfterViewInit, Inp
 import { CommonModule } from '@angular/common';
 import { Subscription } from 'rxjs';
 import { ThreeCharacterService, ActivityAnimation } from './three-character.service';
+import { isMobileLayout, watchMobileLayout } from './mobile-layout';
 import { GearService } from './gear.service';
 import { GEAR_SLOT_LABEL, GEAR_SLOTS, GearSlot } from './gear-manifest';
 import { ActionTrackerService, ActiveAction } from './action-tracker.service';
@@ -15,7 +16,16 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
   standalone: true,
   imports: [CommonModule, ActionTrackerComponent, BodyStatusModalComponent],
   template: `
-    <div class="character-shell">
+    <div class="character-shell" [class.character-collapsed]="stageCollapsed()">
+      <button
+        type="button"
+        class="character-stage-toggle"
+        data-testid="character-stage-toggle"
+        [attr.aria-expanded]="!stageCollapsed()"
+        (click)="toggleStage()">
+        <span>{{ stageCollapsed() ? '▸ Character' : '▾ Character' }}</span>
+        <span class="character-stage-toggle-meta">{{ characterName }} · L{{ characterLevel }}</span>
+      </button>
       <div class="character-viewport">
       <canvas #canvas class="character-canvas" data-testid="character-canvas"
         aria-label="Character model. Tap a body region to log a condition. Drag to orbit."
@@ -108,6 +118,10 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
       width: 100%;
       height: 100%;
       min-height: 0;
+    }
+
+    .character-stage-toggle {
+      display: none;
     }
 
     .character-viewport {
@@ -413,6 +427,49 @@ import { BodyStatusModalComponent } from './body-status-modal.component';
     }
 
     @media (max-width: 940px) {
+      :host { height: auto; }
+      .character-shell { height: auto; }
+      .character-stage-toggle {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        width: 100%;
+        min-height: 44px;
+        padding: 8px 12px;
+        background: rgba(6, 4, 2, 0.92);
+        border: none;
+        border-bottom: 1px solid var(--eso-border, rgba(155,115,38,0.50));
+        color: var(--eso-gold, #c9a84c);
+        font-family: 'Cinzel', serif;
+        font-size: 11px;
+        letter-spacing: 1px;
+        text-transform: uppercase;
+        cursor: pointer;
+      }
+      .character-stage-toggle-meta {
+        color: var(--eso-text-dim, #a08858);
+        font-size: 10px;
+        letter-spacing: 0.4px;
+        text-transform: none;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .character-viewport {
+        flex: none;
+        height: 240px;
+        min-height: 240px;
+      }
+      .character-shell.character-collapsed .character-viewport,
+      .character-shell.character-collapsed .character-info {
+        height: 0;
+        min-height: 0;
+        overflow: hidden;
+        visibility: hidden;
+        padding: 0;
+        border: none;
+      }
       .character-log-hint { display: none; }
       .character-info h2 { font-size: 10px; letter-spacing: 0.2px; }
       .xp-text { display: none; }
@@ -435,6 +492,9 @@ export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestr
 
   readonly gearSlots = GEAR_SLOTS;
   gearOpen = signal(false);
+  /** Compact summary on phones so tab content is reachable without scrolling past the model. */
+  stageCollapsed = signal(isMobileLayout());
+  private stopMobileWatch?: () => void;
   private destroyed = false;
 
   floatingTexts: Array<{ text: string; x: number; y: number; size: string; id: number }> = [];
@@ -473,6 +533,7 @@ export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestr
     this.boundHandlePlayAnimation = this.handlePlayAnimation.bind(this) as EventListener;
     window.addEventListener('xp-text', this.boundHandleXPText);
     window.addEventListener('play-animation', this.boundHandlePlayAnimation);
+    this.stopMobileWatch = watchMobileLayout((mobile) => this.stageCollapsed.set(mobile));
 
     this.bodyStatusSubscription = this.bodyStatusService.getStatuses().subscribe(() => {
       this.activeBodyStatuses = this.bodyStatusService.getActiveStatuses();
@@ -551,6 +612,11 @@ export class CharacterDisplayComponent implements OnInit, AfterViewInit, OnDestr
     this.threeService.dispose();
     window.removeEventListener('xp-text', this.boundHandleXPText);
     window.removeEventListener('play-animation', this.boundHandlePlayAnimation);
+    this.stopMobileWatch?.();
+  }
+
+  toggleStage(): void {
+    this.stageCollapsed.update((collapsed) => !collapsed);
   }
 
   /** Recomputes screen-space marker positions for all active body statuses (called once per render-loop tick). */

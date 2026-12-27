@@ -552,6 +552,23 @@ export interface VitalsData {
     /* ── Sleep Debt Section ─────────────────────────── */
     .debt-display { display: flex; flex-direction: column; gap: 8px; }
 
+    .eso-stat-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px 12px;
+      flex-wrap: wrap;
+    }
+    .eso-stat-row .eso-label {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .eso-stat-row .eso-value {
+      flex: 0 0 auto;
+      white-space: nowrap;
+    }
+
     .debt-note {
       font-size: 0.75rem;
       margin-top: 4px;

@@ -40,4 +40,15 @@ describe('SleepPanelComponent wearable links', () => {
     ) as HTMLAnchorElement;
     expect(link.getAttribute('href')).toBe(`${environment.apiUrl}/api/fitbit/auth`);
   });
+
+  it('keeps the accumulated sleep-debt label and value as separate wrapping fields', () => {
+    fixture.componentInstance.sleepDebt = 0;
+    fixture.detectChanges();
+    const row = [...fixture.nativeElement.querySelectorAll('.eso-stat-row')].find((el: HTMLElement) =>
+      el.textContent?.includes('Accumulated Debt'),
+    ) as HTMLElement | undefined;
+    expect(row).toBeTruthy();
+    expect(row!.querySelector('.eso-label')?.textContent).toContain('Accumulated Debt');
+    expect(row!.querySelector('.eso-value')?.textContent).toContain('0 hrs');
+  });
 });

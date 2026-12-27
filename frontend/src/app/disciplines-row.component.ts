@@ -83,6 +83,8 @@ const RESET_DATE_KEY = 'dp-disc-reset-date';
       gap: 6px;
       flex: 1;
       justify-content: center;
+      flex-wrap: wrap;
+      min-width: 0;
     }
 
     /* ── Individual Discipline Slot ── */

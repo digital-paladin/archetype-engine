@@ -17,11 +17,12 @@
 .eso-game-frame {
   /* Desktop fills the viewport. The character pane and the hotbar stay put;
      the right column scrolls inside .eso-panel-area. Narrow screens undo this
-     so the document can scroll under a sticky portrait. */
+     so the document can scroll under a compact character summary. */
   flex: 1 1 auto;
   height: 100%;
   min-height: 0;
   width: 100%;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   background-color: var(--eso-bg-primary, #0d0a06);
@@ -172,6 +173,8 @@
   flex: 1;
   align-items: stretch;
   min-height: 0;
+  min-width: 0;
+  max-width: 100%;
   overflow: hidden;
 }
 
@@ -237,6 +240,10 @@
 }
 
 /* ---- Panel Content Area (tab-switched) ---- */
+.eso-context-toggle {
+  display: none;
+}
+
 .eso-panel-area {
   display: flex;
   flex-direction: column;
@@ -244,9 +251,16 @@
   animation: eso-panel-in 0.22s ease;
   min-width: 0; /* prevent grid item from expanding beyond 1fr track */
   min-height: 0;
+  max-width: 100%;
   height: 100%;
   overflow-y: auto;
+  overflow-x: hidden;
   padding-right: 2px;
+}
+
+.eso-panel-area > * {
+  max-width: 100%;
+  min-width: 0;
 }
 
 @keyframes eso-panel-in {
@@ -380,9 +394,9 @@
 .willpower-depleted  { color: #c02020; border-color: rgba(160,20,20,0.5); }
 
 .eso-divider  { border: none; border-top: 1px solid rgba(110,82,28,0.35); margin: 10px 0; }
-.eso-stat-row { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; }
-.eso-label    { color: var(--eso-text-dim,  #a08858); font-size: 12px; }
-.eso-value    { color: var(--eso-text-bright, #fff8e8); font-size: 12px; font-weight: 600; }
+.eso-stat-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; padding: 3px 0; }
+.eso-label    { color: var(--eso-text-dim,  #a08858); font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
+.eso-value    { color: var(--eso-text-bright, #fff8e8); font-size: 12px; font-weight: 600; flex-shrink: 0; }
 
 /* Stress & Energy widget */
 .eso-se-header {
@@ -530,7 +544,7 @@
   }
 }
 
-/* Narrow screens: the model is a sticky left rail. Content scrolls beside it. */
+/* Narrow screens: stack the character above tab content so panels get the full width. */
 @media (max-width: 940px) {
   :host {
     display: block;
@@ -544,7 +558,7 @@
     max-height: none;
     overflow: visible;
     --eso-nav-block: 64px;
-    --eso-hotbar-block: 340px;
+    --eso-hotbar-block: 56px;
   }
   .eso-top-bar {
     position: sticky;
@@ -556,27 +570,56 @@
     background: var(--eso-bg-deep, #060402);
   }
   .eso-main-layout {
-    display: grid;
-    grid-template-columns: clamp(140px, 36vw, 280px) minmax(0, 1fr);
-    align-items: start;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
     height: auto;
     overflow: visible;
     padding: 8px 8px 16px;
     gap: 8px;
   }
   .eso-left-column {
-    position: sticky;
-    top: var(--eso-nav-block);
-    z-index: 30;
-    height: calc(100dvh - var(--eso-nav-block) - var(--eso-hotbar-block));
-    max-height: calc(100dvh - var(--eso-nav-block) - var(--eso-hotbar-block));
-    width: auto;
+    position: relative;
+    top: auto;
+    z-index: 1;
+    height: auto;
+    max-height: none;
+    width: 100%;
     min-width: 0;
     background: var(--eso-bg-primary, #0d0a06);
   }
-  .eso-char-stage { border-left: none; border-right: none; }
-  .eso-panel-area { height: auto; overflow: visible; padding-right: 0; min-width: 0; }
+  .eso-char-stage {
+    height: auto;
+    min-height: 0;
+    border-left: none;
+    border-right: none;
+  }
+  .eso-char-stage:has(.character-collapsed) { min-height: 0; }
+  .eso-panel-area {
+    height: auto;
+    overflow: visible;
+    padding-right: 0;
+    padding-bottom: calc(var(--eso-hotbar-block) + 12px);
+    min-width: 0;
+    width: 100%;
+  }
+  .eso-context-toggle {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    background: var(--eso-bg-panel, #120e07);
+    border: 1px solid var(--eso-border, rgba(155,115,38,0.60));
+    color: var(--eso-gold, #c9a84c);
+    font-family: 'Cinzel', serif;
+    font-size: 11px;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+    cursor: pointer;
+  }
   .eso-context-strip { grid-template-columns: 1fr; }
+  .eso-context-strip.eso-context-collapsed { display: none; }
   .eso-context-strip .eso-status-panel,
   .eso-context-strip app-objectives-tracker,
   .eso-context-strip .eso-buffs-panel {
@@ -661,7 +704,7 @@
   .eso-title-sub       { font-size: 8px; }
   .eso-title-ornament  { font-size: 16px; }
 
-  /* Two-row header. The left rail sticks under it and stops above the hotbar. */
+  /* Two-row header. Character and tab content stack below it. */
   .eso-game-frame { --eso-nav-block: 108px; }
   .eso-top-bar {
     position: sticky;
@@ -673,7 +716,7 @@
     background: var(--eso-bg-deep, #060402);
   }
   .eso-main-layout { padding: 8px 8px 16px; gap: 8px; }
-  .eso-left-column { top: var(--eso-nav-block); }
+  .eso-left-column { top: auto; }
 
   /* Panels: tighten padding so content breathes on narrow screen */
   .eso-panel { padding: 10px 12px; }

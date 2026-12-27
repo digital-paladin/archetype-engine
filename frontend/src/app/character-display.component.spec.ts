@@ -235,4 +235,13 @@ describe('CharacterDisplayComponent — body-status marker overlay', () => {
     expect(gearServiceMock.setSlot).toHaveBeenCalledWith('pauldron_L', false, 12);
     expect(component.isGearOn('helm')).toBe(true);
   });
+
+  it('toggles the compact character summary used on narrow screens', () => {
+    const { component } = makeComponent();
+    component.stageCollapsed.set(true);
+    component.toggleStage();
+    expect(component.stageCollapsed()).toBe(false);
+    component.toggleStage();
+    expect(component.stageCollapsed()).toBe(true);
+  });
 });

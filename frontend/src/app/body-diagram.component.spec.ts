@@ -251,6 +251,14 @@ describe('BodyDiagramComponent', () => {
       await setup([MOCK_CRITICAL_INJURY]);
       expect(component.summary.critical).toBe(1);
     });
+
+    it('renders a long active-condition name in full so it can wrap on a phone', async () => {
+      const longName = 'Right foot injury (Case 2) — technique only';
+      await setup([{ ...MOCK_INJURY, name: longName }]);
+      fixture.detectChanges();
+      const name = fixture.nativeElement.querySelector('.bs-cond-name') as HTMLElement | null;
+      expect(name?.textContent?.trim()).toBe(longName);
+    });
   });
 
   // ── Cleanup ────────────────────────────────────────────────────────────────

@@ -245,6 +245,8 @@ const CATEGORY_META: Record<string, { icon: string; label: string; color: string
       padding: 16px;
       color: #e0d5c0;
       max-width: 760px;
+      width: 100%;
+      box-sizing: border-box;
       margin: 0 auto;
     }
 
@@ -261,6 +263,7 @@ const CATEGORY_META: Record<string, { icon: string; label: string; color: string
       align-items: center;
       gap: 12px;
       margin-bottom: 14px;
+      flex-wrap: wrap;
     }
     .treasury-icon { font-size: 28px; }
     .treasury-title {
@@ -286,6 +289,8 @@ const CATEGORY_META: Record<string, { icon: string; label: string; color: string
       font-size: 12px;
       cursor: pointer;
       transition: background 0.2s;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     .treasury-add-btn:hover { background: rgba(200,168,75,0.25); }
 
@@ -561,6 +566,15 @@ const CATEGORY_META: Record<string, { icon: string; label: string; color: string
       animation: spin 1.2s linear infinite;
     }
     @keyframes spin { from { transform: rotate(0deg) } to { transform: rotate(360deg) } }
+
+    @media (max-width: 600px) {
+      .treasury-container { padding: 8px 0; }
+      .treasury-title-row { align-items: flex-start; }
+      .treasury-add-btn { margin-left: 0; width: 100%; }
+      .treasury-summary-labels { flex-wrap: wrap; gap: 4px; }
+      .category-header { flex-wrap: wrap; }
+      .category-amounts { width: 100%; }
+    }
   `]
 })
 export class TreasuryPanelComponent implements OnInit {

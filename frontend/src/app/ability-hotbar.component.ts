@@ -6,18 +6,29 @@ import { HotbarSessionService } from './hotbar-session.service';
 import { DisciplinesRowComponent } from './disciplines-row.component';
 import { SkillBarSwitcherComponent, SkillActivateEvent } from './skill-bar-switcher.component';
 import { Skill, ExerciseSet } from './skill-tree.data';
+import { isMobileLayout, watchMobileLayout } from './mobile-layout';
 
 @Component({
   selector: 'app-ability-hotbar',
   standalone: true,
   imports: [CommonModule, DisciplinesRowComponent, SkillBarSwitcherComponent],
   template: `
-    <div class="hotbar-frame">
+    <div class="hotbar-frame" [class.hotbar-collapsed]="collapsed()">
 
       <!-- ⚡ WP Depleted toast (fades out after 3s) -->
       <div class="wp-depleted-toast" *ngIf="showDepletedToast()">
         ⚡ WP Depleted — running on reserve
       </div>
+
+      <button
+        type="button"
+        class="hotbar-mobile-toggle"
+        data-testid="hotbar-mobile-toggle"
+        [attr.aria-expanded]="!collapsed()"
+        (click)="toggleCollapsed()">
+        <span>{{ collapsed() ? '▸ Abilities' : '▾ Abilities' }}</span>
+        <span class="hotbar-mobile-wp">WP {{ wp.willpower() }}</span>
+      </button>
 
       <!-- Background ornament line -->
       <div class="hotbar-top-border"></div>
@@ -434,6 +445,39 @@ import { Skill, ExerciseSet } from './skill-tree.data';
       padding: 0 24px 4px;
       border-top: 1px solid rgba(201, 168, 76, 0.08);
     }
+
+    .hotbar-mobile-toggle { display: none; }
+
+    @media (max-width: 940px) {
+      .hotbar-mobile-toggle {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+        min-height: 44px;
+        padding: 8px 12px;
+        background: transparent;
+        border: none;
+        color: rgba(201, 168, 76, 0.90);
+        font-family: 'Cinzel', serif;
+        font-size: 11px;
+        letter-spacing: 1.2px;
+        text-transform: uppercase;
+        cursor: pointer;
+      }
+      .hotbar-mobile-wp {
+        color: rgba(80, 200, 60, 0.90);
+        font-weight: 700;
+        letter-spacing: 0.4px;
+      }
+      .hotbar-inner { padding: 4px 8px 6px; gap: 8px; flex-wrap: wrap; }
+      .hotbar-disciplines { padding: 0 8px 4px; }
+      .hotbar-frame.hotbar-collapsed .hotbar-top-border,
+      .hotbar-frame.hotbar-collapsed .hotbar-inner,
+      .hotbar-frame.hotbar-collapsed .hotbar-disciplines {
+        display: none;
+      }
+    }
   `]
 })
 export class AbilityHotbarComponent implements OnInit, OnDestroy {
@@ -442,8 +486,11 @@ export class AbilityHotbarComponent implements OnInit, OnDestroy {
   protected readonly activeSkillId  = signal<string | null>(null);
 
   protected readonly showDepletedToast = signal(false);
+  /** Compact bar on phones so the sticky hotbar does not cover the tab. */
+  protected readonly collapsed = signal(isMobileLayout());
   private depletedSub!: Subscription;
   private toastTimeout?: ReturnType<typeof setTimeout>;
+  private stopMobileWatch?: () => void;
 
   ngOnInit(): void {
     this.depletedSub = this.wp.depleted$.subscribe(() => {
@@ -451,11 +498,17 @@ export class AbilityHotbarComponent implements OnInit, OnDestroy {
       clearTimeout(this.toastTimeout);
       this.toastTimeout = setTimeout(() => this.showDepletedToast.set(false), 3000);
     });
+    this.stopMobileWatch = watchMobileLayout((mobile) => this.collapsed.set(mobile));
   }
 
   ngOnDestroy(): void {
     this.depletedSub?.unsubscribe();
     clearTimeout(this.toastTimeout);
+    this.stopMobileWatch?.();
+  }
+
+  protected toggleCollapsed(): void {
+    this.collapsed.update((collapsed) => !collapsed);
   }
 
   /** Skill ID of the currently active animation (for glow state in switcher). */
