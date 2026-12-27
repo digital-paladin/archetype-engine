@@ -173,8 +173,8 @@ describe('DashboardComponent Quick Log', () => {
     fixture = TestBed.createComponent(DashboardComponent);
     fixture.detectChanges();
     httpMock.match(() => true).forEach(req => {
-      // /api/quests/today is consumed as an array. Everything else tolerates a failed object.
-      if (req.request.url.includes('/api/quests/')) req.flush([]);
+      // /api/quests/today returns { success, date, classes }. Everything else tolerates a failed object.
+      if (req.request.url.includes('/api/quests/')) req.flush({ success: true, date: '2026-12-26', classes: [] });
       else req.flush({ success: false });
     });
     fixture.detectChanges();
@@ -261,7 +261,7 @@ describe('DashboardComponent stored vitals', () => {
     fixture.detectChanges();
     httpMock.match(() => true).forEach(req => {
       if (req.request.url.includes('/api/quests/')) {
-        req.flush([]);
+        req.flush({ success: true, date: '2026-12-26', classes: [] });
       } else if (req.request.url.includes('/api/daily-metrics')) {
         req.flush({
           success: true,

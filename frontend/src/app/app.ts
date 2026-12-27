@@ -1,14 +1,16 @@
-import { Component, signal, effect, inject } from '@angular/core';
+import { Component, signal, inject } from '@angular/core';
 import { NgZone } from '@angular/core';
 import { XpProjectionService, XPProjection } from './xp-projection.service';
 import { SocketService } from './socket.service';
 import { CommonModule } from '@angular/common';
-import { RouterModule, Routes } from '@angular/router';
+import { NavigationEnd, Router, RouterModule, Routes } from '@angular/router';
+import { filter } from 'rxjs/operators';
 import { DashboardComponent } from './dashboard.component';
 import { LoginComponent } from './login.component';
 import { AuthCallbackComponent } from './auth-callback.component';
 import { ResetPasswordComponent } from './reset-password.component';
 import { authGuard } from './auth.guard';
+import { AuthService } from './auth.service';
 
 export const routes: Routes = [
   { path: 'login', component: LoginComponent },
@@ -38,13 +40,36 @@ export class App {
   private readonly xpProjectionService = inject(XpProjectionService);
   private readonly socketService = inject(SocketService);
   private readonly ngZone = inject(NgZone);
+  private readonly authService = inject(AuthService);
+  private readonly router = inject(Router);
 
   private previousXP: Record<string, number> = {};
+  private xpProjectionRequested = false;
 
   constructor() {
-    // Initial fetch
-    console.log('[XP DEBUG] Fetching XP projection...');
+    this.loadXpProjectionIfAuthenticated();
 
+    this.router.events.pipe(
+      filter((event): event is NavigationEnd => event instanceof NavigationEnd),
+    ).subscribe(() => this.loadXpProjectionIfAuthenticated());
+
+    // Listen for real-time updates
+    this.socketService.onXpProjectionUpdate().subscribe((data: any) => {
+      console.log('[XP DEBUG] Real-time XP projection update:', data);
+      this.handleXPUpdate(data);
+      this.xpProjection.set(data);
+    });
+  }
+
+  private loadXpProjectionIfAuthenticated(): void {
+    if (!this.authService.isAuthenticated()) {
+      this.isLoading.set(false);
+      return;
+    }
+    if (this.xpProjection() || this.xpProjectionRequested) return;
+
+    this.xpProjectionRequested = true;
+    console.log('[XP DEBUG] Fetching XP projection...');
     this.xpProjectionService.getProjections().subscribe({
       next: (data: any) => {
         console.log('[XP DEBUG] XP projection loaded:', data);
@@ -54,15 +79,9 @@ export class App {
       },
       error: (err: any) => {
         console.error('[XP DEBUG] Failed to load XP projection:', err);
+        this.xpProjectionRequested = false;
         this.isLoading.set(false);
       }
-    });
-
-    // Listen for real-time updates
-    this.socketService.onXpProjectionUpdate().subscribe((data: any) => {
-      console.log('[XP DEBUG] Real-time XP projection update:', data);
-      this.handleXPUpdate(data);
-      this.xpProjection.set(data);
     });
   }
 

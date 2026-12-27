@@ -103,7 +103,11 @@ export function trackerGroup(quest: TrackerQuestSource, today: string): TrackerG
   const kind = (quest.kind ?? '').trim().toLowerCase();
   if (kind === 'boss' || /^boss\b/i.test(title)) return 'boss';
   if (kind === 'weekly' || /^weekly\b/i.test(title)) return 'weekly';
-  if (kind === 'daily' && quest.scheduledFor === today) return 'dailies';
+  if (kind === 'daily' && quest.scheduledFor === today) {
+    // The tracker already has a Training check-in button; skip the matching daily.
+    if (/^training check-in$/i.test(title)) return null;
+    return 'dailies';
+  }
   return null;
 }
 

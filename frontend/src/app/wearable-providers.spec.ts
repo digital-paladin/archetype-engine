@@ -7,8 +7,8 @@ import {
 } from './wearable-providers';
 
 describe('wearable providers', () => {
-  it('lists Oura, Google Health, and legacy Fitbit as separate connect flows', () => {
-    expect(WEARABLE_PROVIDERS.map((provider) => provider.id)).toEqual(['oura', 'google', 'fitbit']);
+  it('lists Oura and Google Health, and keeps retired Fitbit resolvable by id', () => {
+    expect(WEARABLE_PROVIDERS.map((provider) => provider.id)).toEqual(['oura', 'google']);
 
     expect(wearableProvider('oura').connectMode).toBe('connect-url');
     expect(wearableProvider('oura').connectPath).toBe('/api/oura/connect-url');
@@ -19,6 +19,7 @@ describe('wearable providers', () => {
 
     expect(wearableProvider('fitbit').connectMode).toBe('redirect');
     expect(wearableProvider('fitbit').connectPath).toBe('/api/fitbit/auth');
+    expect(wearableProvider('fitbit').description).toMatch(/shut down on 2026-10-30/);
   });
 
   it('explains an Oura connection that has not synced and formats stored summaries', () => {

@@ -21,7 +21,7 @@ async function todoistFor(req: Request, res: Response): Promise<TodoistService |
   if (!todoist) {
     res.status(503).json({
       success: false,
-      error: 'Todoist is not connected. Add an API key in Settings → Integrations.',
+      error: 'Todoist is not connected. Add an API key in the Integrations tab.',
     });
     return null;
   }

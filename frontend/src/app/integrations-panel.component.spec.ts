@@ -136,7 +136,7 @@ describe('IntegrationsPanelComponent', () => {
     expect(fixture.nativeElement.textContent).not.toContain(FULL_KEY);
   });
 
-  it('lists Oura, Fitbit / Pixel Watch, and legacy Fitbit with connection status', () => {
+  it('lists Oura and Fitbit / Pixel Watch with connection status and hides retired Fitbit', () => {
     fixture.detectChanges();
     flushLoads({
       providers: {
@@ -149,7 +149,6 @@ describe('IntegrationsPanelComponent', () => {
 
     const oura = section('oura');
     const google = section('google');
-    const fitbit = section('fitbit');
 
     expect(oura.textContent).toContain('Oura');
     expect(oura.querySelector('.status-row')?.textContent).toContain('Not connected');
@@ -159,9 +158,8 @@ describe('IntegrationsPanelComponent', () => {
     expect(google.querySelector('.status-row')?.textContent).toContain('Connected');
     expect(google.querySelector('#wearable-google-connect')?.textContent).toContain('Reconnect');
 
-    expect(fitbit.textContent).toContain('Fitbit Web API (legacy)');
-    expect(fitbit.querySelector('.status-row')?.textContent).toContain('Not configured');
-    expect(fitbit.querySelector('#wearable-fitbit-connect')?.textContent).toContain('Connect');
+    expect(fixture.nativeElement.querySelector('#wearable-fitbit')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('Fitbit Web API (legacy)');
   });
 
   it('Connect starts the shared Oura and Google Health OAuth flows', () => {
@@ -189,16 +187,11 @@ describe('IntegrationsPanelComponent', () => {
     expect(nav).toHaveBeenNthCalledWith(2, 'https://accounts.google.com/o/oauth2/v2/auth?state=user');
   });
 
-  it('legacy Fitbit Connect navigates to the existing auth route', () => {
+  it('does not offer a legacy Fitbit Connect control', () => {
     fixture.detectChanges();
     flushLoads();
     fixture.detectChanges();
-    const service = TestBed.inject(WearableConnectService);
-    const nav = vi.spyOn(service, 'openAuthorizeUrl').mockImplementation(() => {});
-
-    fixture.nativeElement.querySelector('#wearable-fitbit-connect').click();
-    httpMock.expectNone(`${environment.apiUrl}/api/fitbit/auth`);
-    expect(nav).toHaveBeenCalledWith(`${environment.apiUrl}/api/fitbit/auth`);
+    expect(fixture.nativeElement.querySelector('#wearable-fitbit-connect')).toBeNull();
   });
 
   it('shows the connect error and does not navigate when OAuth cannot start', () => {
@@ -237,7 +230,7 @@ describe('IntegrationsPanelComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Requires Paladin tier or higher');
     expect(section('oura').querySelector('.status-row')?.textContent).toContain('Status unavailable');
     expect(section('google').querySelector('#wearable-google-connect')?.textContent).toContain('Connect');
-    expect(section('fitbit').querySelector('#wearable-fitbit-connect')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('#wearable-fitbit-connect')).toBeNull();
   });
 
   it('syncs Oura without sending a token and shows the stored synthetic summary', () => {

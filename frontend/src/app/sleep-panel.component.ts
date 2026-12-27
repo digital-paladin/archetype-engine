@@ -1,8 +1,6 @@
 import { Component, Input, OnChanges, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { environment } from '../environments/environment';
 import { WearableConnectService } from './wearable-connect.service';
-import { wearableProvider } from './wearable-providers';
 
 export interface SleepData {
   score: number;
@@ -124,8 +122,6 @@ export interface VitalsData {
               <button type="button" class="fitbit-link" (click)="connectOura()">Authorize Oura →</button>
               <span class="wearable-sep">·</span>
               <button type="button" class="fitbit-link" (click)="connectGoogleHealth()">Fitbit / Pixel Watch (Google Health) →</button>
-              <span class="wearable-sep">·</span>
-              <a [href]="fitbitAuthUrl" class="fitbit-link">Fitbit Web API (legacy) →</a>
             </p>
             <p class="wearable-disclosure">
               Oura authorization stays on the server. Daily sleep, readiness, and activity summaries show up after Oura has them. A ring that is not paired yet can still be connected; sync stays empty until then. Readiness does not award XP or create a workout.
@@ -862,8 +858,6 @@ export interface VitalsData {
 })
 export class SleepPanelComponent implements OnChanges {
   private readonly wearables = inject(WearableConnectService);
-  readonly fitbitAuthUrl = `${environment.apiUrl}${wearableProvider('fitbit').connectPath}`;
-
   @Input() today: SleepData | null = null;
   @Input() week: SleepDayData[] | null = null;
   @Input() month: SleepDayData[] | null = null;

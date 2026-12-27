@@ -101,5 +101,6 @@ describe('todoist connect routes', () => {
     mockService.mockResolvedValue(null);
     const res = await request(app).get('/api/todoist/tasks').set('Authorization', 'Bearer t');
     expect(res.status).toBe(503);
+    expect(res.body.error).toBe('Todoist is not connected. Add an API key in the Integrations tab.');
   });
 });

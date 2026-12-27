@@ -2,7 +2,6 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import { SleepPanelComponent } from './sleep-panel.component';
 import { WearableConnectService } from './wearable-connect.service';
-import { environment } from '../environments/environment';
 
 describe('SleepPanelComponent wearable links', () => {
   let fixture: ComponentFixture<SleepPanelComponent>;
@@ -33,11 +32,12 @@ describe('SleepPanelComponent wearable links', () => {
     expect(connect).toHaveBeenNthCalledWith(2, 'google');
   });
 
-  it('keeps the legacy Fitbit link pointed at the Fitbit auth route', () => {
+  it('does not offer the retired Fitbit Web API link', () => {
     fixture.detectChanges();
     const link = [...fixture.nativeElement.querySelectorAll('a')].find((el) =>
       (el as HTMLAnchorElement).textContent?.includes('Fitbit Web API'),
-    ) as HTMLAnchorElement;
-    expect(link.getAttribute('href')).toBe(`${environment.apiUrl}/api/fitbit/auth`);
+    );
+    expect(link).toBeUndefined();
+    expect(fixture.nativeElement.textContent).not.toContain('Fitbit Web API (legacy)');
   });
 });

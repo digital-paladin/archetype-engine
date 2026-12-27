@@ -53,6 +53,7 @@ describe('tracker grouping', () => {
     ]);
     expect(trackerGroup(quests[3], TODAY)).toBe('dailies');
     expect(trackerGroup(quest({ id: 'blank', title: '   ' }), TODAY)).toBeNull();
+    expect(trackerGroup(quest({ id: 'checkin', title: 'Training check-in' }), TODAY)).toBeNull();
   });
 
   it('does not treat a non-boss acquisition as a boss', () => {

@@ -29,6 +29,18 @@ export interface WearableStatusSnapshot {
   connected: boolean | null;
 }
 
+/** Retired after the Fitbit Web API shutdown on 2026-10-30. Kept so old connect() calls still resolve. */
+export const RETIRED_FITBIT_PROVIDER: WearableProvider = {
+  id: 'fitbit',
+  title: 'Fitbit Web API (legacy)',
+  description:
+    'Legacy Fitbit Web API shut down on 2026-10-30. Use Fitbit / Pixel Watch (Google Health).',
+  connectMode: 'redirect',
+  connectPath: '/api/fitbit/auth',
+  notConfiguredMessage: 'Fitbit is not configured yet.',
+  connectFailedMessage: 'Could not start Fitbit authorization.',
+};
+
 export const WEARABLE_PROVIDERS: readonly WearableProvider[] = [
   {
     id: 'oura',
@@ -51,20 +63,11 @@ export const WEARABLE_PROVIDERS: readonly WearableProvider[] = [
     notConfiguredMessage: 'Google Health is not configured yet.',
     connectFailedMessage: 'Could not start Google Health authorization.',
   },
-  {
-    id: 'fitbit',
-    title: 'Fitbit Web API (legacy)',
-    description:
-      'Legacy Fitbit Web API. It shuts down on 2026-10-30. New connections should use Fitbit / Pixel Watch.',
-    connectMode: 'redirect',
-    connectPath: '/api/fitbit/auth',
-    notConfiguredMessage: 'Fitbit is not configured yet.',
-    connectFailedMessage: 'Could not start Fitbit authorization.',
-  },
 ];
 
 export function wearableProvider(id: string): WearableProvider {
-  const found = WEARABLE_PROVIDERS.find((provider) => provider.id === id);
+  const found = WEARABLE_PROVIDERS.find((provider) => provider.id === id)
+    ?? (id === RETIRED_FITBIT_PROVIDER.id ? RETIRED_FITBIT_PROVIDER : undefined);
   if (!found) {
     throw new Error(`Unknown wearable provider: ${id}`);
   }

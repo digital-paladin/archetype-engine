@@ -38,23 +38,22 @@ describe('WearableConnectService', () => {
         garmin: { configured: false, connected: false, stub: true },
       },
     });
-    expect(rows.map((row) => row.id)).toEqual(['oura', 'google', 'fitbit']);
+    expect(rows.map((row) => row.id)).toEqual(['oura', 'google']);
     expect(rows[1]).toEqual({
       id: 'google',
       configured: true,
       connected: true,
       connectPath: '/api/google-health/connect-url',
     });
-    expect(rows[2].configured).toBe(false);
   });
 
   it('treats a missing provider as status unavailable', () => {
     let connected: boolean | null = true;
     let configured: boolean | null = true;
     service.status().subscribe((rows) => {
-      const fitbit = rows.find((row) => row.id === 'fitbit');
-      connected = fitbit?.connected ?? null;
-      configured = fitbit?.configured ?? null;
+      const google = rows.find((row) => row.id === 'google');
+      connected = google?.connected ?? null;
+      configured = google?.configured ?? null;
     });
     httpMock.expectOne(STATUS_URL).flush({ success: true, providers: {} });
     expect(configured).toBeNull();
