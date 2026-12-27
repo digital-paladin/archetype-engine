@@ -605,10 +605,11 @@ export class DashboardComponent implements OnInit, OnDestroy {
     this.loadCharacterStats();
 
     const todayStr = new Date().toLocaleDateString('en-CA');
-    this.http.get<any[]>(`${environment.apiUrl}/api/quests/today?date=${todayStr}`).subscribe({
-      next: (classes: any[]) => {
+    this.http.get<unknown>(`${environment.apiUrl}/api/quests/today?date=${todayStr}`).subscribe({
+      next: (payload: unknown) => {
+        const classes = classesFromQuestsToday(payload);
         this.questLog = {
-          quests: (classes || []).map((c: any) => ({
+          quests: classes.map((c: any) => ({
             className: c.name,
             activities: (c.fields || [])
               .filter((f: any) => f.value && f.value !== '[To be logged]')
@@ -1014,4 +1015,13 @@ export class DashboardComponent implements OnInit, OnDestroy {
     this.authService.logout();
     this.router.navigate(['/login']);
   }
+}
+
+/** GET /api/quests/today returns `{ success, date, classes }`. Older callers treated it as an array. */
+export function classesFromQuestsToday(payload: unknown): Array<{ name?: string; fields?: Array<{ label?: string; value?: string }> }> {
+  if (Array.isArray(payload)) return payload;
+  if (payload && typeof payload === 'object' && Array.isArray((payload as { classes?: unknown }).classes)) {
+    return (payload as { classes: Array<{ name?: string; fields?: Array<{ label?: string; value?: string }> }> }).classes;
+  }
+  return [];
 }

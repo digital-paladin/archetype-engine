@@ -237,6 +237,8 @@ export interface IDataService {
   getCharacterStats(userId: string): Promise<CharacterStats[]>;
   upsertCharacterStats(userId: string, stats: Partial<CharacterStats>): Promise<void>;
   getXPHistory(userId: string, limit?: number): Promise<XPHistoryEntry[]>;
+  /** Inclusive start date (YYYY-MM-DD). Newest first. Used by analytics date windows. */
+  getXPHistorySince(userId: string, fromDate: string): Promise<XPHistoryEntry[]>;
   appendXPHistory(userId: string, entry: Omit<XPHistoryEntry, 'id' | 'user_id'>): Promise<void>;
 
   // ── Journal ────────────────────────────────────────────────────────────
@@ -249,6 +251,8 @@ export interface IDataService {
   // ── ACM ────────────────────────────────────────────────────────────────
   getACMEntries(userId: string, date: string): Promise<ACMEntry[]>;
   updateACMEntries(userId: string, date: string, items: boolean[]): Promise<void>;
+  /** ACM rows grouped by journal date, inclusive range. Days with no rows are omitted. */
+  listAcmDaysRange(userId: string, fromDate: string, toDate: string): Promise<Array<{ date: string; items: Record<number, boolean> }>>;
 
   // ── Quests ─────────────────────────────────────────────────────────────
   getQuestEntries(userId: string, date: string): Promise<QuestEntry[]>;

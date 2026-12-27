@@ -49,6 +49,18 @@ export class SupabaseDataService implements IDataService {
     return data ?? [];
   }
 
+  async getXPHistorySince(userId: string, fromDate: string): Promise<XPHistoryEntry[]> {
+    const { data, error } = await this.db
+      .from('xp_history')
+      .select('*')
+      .eq('user_id', userId)
+      .gte('earned_at', fromDate)
+      .order('earned_at', { ascending: false })
+      .limit(2000);
+    if (error) throw error;
+    return data ?? [];
+  }
+
   async appendXPHistory(userId: string, entry: Omit<XPHistoryEntry, 'id' | 'user_id'>): Promise<void> {
     const { error } = await this.db
       .from('xp_history')
@@ -166,6 +178,43 @@ export class SupabaseDataService implements IDataService {
       .from('acm_entries')
       .upsert(rows, { onConflict: 'journal_entry_id,item_index' });
     if (error) throw error;
+  }
+
+  async listAcmDaysRange(
+    userId: string,
+    fromDate: string,
+    toDate: string,
+  ): Promise<Array<{ date: string; items: Record<number, boolean> }>> {
+    const { data: journals, error: je } = await this.db
+      .from('daily_journal_entries')
+      .select('id, entry_date')
+      .eq('user_id', userId)
+      .gte('entry_date', fromDate)
+      .lte('entry_date', toDate);
+    if (je) throw je;
+    const journalRows = journals ?? [];
+    if (journalRows.length === 0) return [];
+
+    const dateById = new Map(
+      journalRows.map((row: { id: string; entry_date: string }) => [
+        row.id,
+        String(row.entry_date).slice(0, 10),
+      ]),
+    );
+    const { data, error } = await this.db
+      .from('acm_entries')
+      .select('journal_entry_id, item_index, completed')
+      .in('journal_entry_id', [...dateById.keys()]);
+    if (error) throw error;
+
+    const byDate = new Map<string, Record<number, boolean>>();
+    for (const row of data ?? []) {
+      const date = dateById.get(row.journal_entry_id as string);
+      if (!date) continue;
+      if (!byDate.has(date)) byDate.set(date, {});
+      byDate.get(date)![Number(row.item_index)] = Boolean(row.completed);
+    }
+    return [...byDate.entries()].map(([date, items]) => ({ date, items }));
   }
 
   // ── Quests ───────────────────────────────────────────────────────────────

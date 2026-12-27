@@ -7,7 +7,14 @@ import { getDataService } from '../services/data/dataService';
 import { getSupabaseAdmin } from '../lib/supabase';
 import { calculateOverallLevelInfo } from '../utils/overallLevel';
 import { getUserBirthDate } from '../services/onboarding.service';
-import { buildAnalyticsFromDb } from '../services/analyticsFromDb';
+import {
+  ANALYTICS_LOOKBACK_DAYS,
+  analyticsLookbackStart,
+  buildAnalyticsFromDb,
+  buildDisciplineSummaryFromAcm,
+  chicagoToday,
+  emptyDisciplineSummary,
+} from '../services/analyticsFromDb';
 
 const router = Router();
 
@@ -264,20 +271,24 @@ router.post('/xp-update', async (req: Request, res: Response) => {
 router.get('/analytics', async (req: Request, res: Response) => {
   try {
     const daysParam  = parseInt(req.query.days as string, 10);
-    const maxEntries = isNaN(daysParam) ? 90 : daysParam;
+    const maxEntries = isNaN(daysParam) ? ANALYTICS_LOOKBACK_DAYS : daysParam;
     const userId     = (req as any).userId as string;
 
     if (userId) {
-      const db      = getDataService();
-      const history = await db.getXPHistory(userId, maxEntries).catch(() => []);
-      const stats   = await db.getCharacterStats(userId).catch(() => []);
-      const built   = buildAnalyticsFromDb(history, stats, maxEntries);
+      const db        = getDataService();
+      const today     = chicagoToday();
+      const fromDate  = analyticsLookbackStart(today, maxEntries);
+      const history   = await db.getXPHistorySince(userId, fromDate).catch(() => []);
+      const stats     = await db.getCharacterStats(userId).catch(() => []);
+      const acmDays   = await db.listAcmDaysRange(userId, fromDate, today).catch(() => []);
+      const built     = buildAnalyticsFromDb(history, stats, maxEntries, today);
+      const disciplineSummary = buildDisciplineSummaryFromAcm(acmDays);
       console.log(`[ANALYTICS] DB — ${built.recentEntries.length} entries, ${built.timeToLevel.length} classes`);
       return res.json({
         recentEntries: built.recentEntries,
         timeToLevel:   built.timeToLevel,
         projections:   built.projections,
-        disciplineSummary: {},
+        disciplineSummary,
         systemAlerts:  built.systemAlerts,
       });
     }
@@ -301,7 +312,7 @@ router.get('/analytics', async (req: Request, res: Response) => {
       recentEntries: [],
       timeToLevel: [],
       projections: {},
-      disciplineSummary: {},
+      disciplineSummary: emptyDisciplineSummary(),
       systemAlerts: [],
       _error: msg,
     });

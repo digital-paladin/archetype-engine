@@ -82,6 +82,18 @@ interface AnalyticsResponse {
   systemAlerts?: SystemAlert[];
 }
 
+/** Guard against the old API shape `disciplineSummary: {}` which has no entries array. */
+export function disciplineEntriesOf(summary: DisciplineSummary | Record<string, unknown> | null | undefined): DayDisciplineData[] {
+  const entries = summary && typeof summary === 'object' ? (summary as DisciplineSummary).entries : undefined;
+  return Array.isArray(entries) ? entries : [];
+}
+
+export function hasDisciplineSummary(
+  summary: DisciplineSummary | Record<string, unknown> | null | undefined,
+): summary is DisciplineSummary {
+  return !!summary && Array.isArray((summary as DisciplineSummary).entries);
+}
+
 // ── Constants ───────────────────────────────────────────────────────────────
 
 const CLASS_COLORS: Record<string, string> = {
@@ -276,7 +288,7 @@ export const ANALYTICS_EMPTY_MSG = 'No XP history in the database yet';
         </section>
 
         <!-- ══ Section 5: Sage Paladin Discipline ══ -->
-        <section class="pa-section" *ngIf="data()!.disciplineSummary">
+        <section class="pa-section" *ngIf="hasDisciplineSummary()">
           <h4 class="pa-title">⚔ Sage Paladin Discipline
             <span class="pa-subtitle">{{ disciplineTimeline().length }}-day indulgence tracking</span>
           </h4>
@@ -1019,6 +1031,10 @@ export class ProgressionAnalyticsComponent implements OnInit, OnDestroy {
       }));
   });
 
+  hasDisciplineSummary(): boolean {
+    return hasDisciplineSummary(this.data()?.disciplineSummary);
+  }
+
   disciplineScoreColor = computed(() => {
     const score = this.data()?.disciplineSummary?.disciplineScore ?? 0;
     if (score >= 90) return '#4ade80';
@@ -1039,7 +1055,7 @@ export class ProgressionAnalyticsComponent implements OnInit, OnDestroy {
 
   disciplineCategories = computed(() => {
     const d = this.data()?.disciplineSummary;
-    if (!d) return [] as Array<{ icon: string; label: string; passRate: number | undefined; streak: number | undefined; breach: number | undefined; color: string }>;
+    if (!hasDisciplineSummary(d)) return [] as Array<{ icon: string; label: string; passRate: number | undefined; streak: number | undefined; breach: number | undefined; color: string }>;
     const barColor = (rate: number) =>
       rate >= 90 ? '#4ade80' : rate >= 70 ? '#fbbf24' : '#f87171';
     return [
@@ -1053,9 +1069,9 @@ export class ProgressionAnalyticsComponent implements OnInit, OnDestroy {
   });
 
   disciplineTimeline = computed(() => {
-    const d = this.data()?.disciplineSummary;
-    if (!d) return [] as Array<{ color: string; label: string }>;
-    return [...d.entries].reverse().map(e => {
+    const entries = disciplineEntriesOf(this.data()?.disciplineSummary);
+    if (entries.length === 0) return [] as Array<{ color: string; label: string }>;
+    return [...entries].reverse().map(e => {
       const { alcohol, lust } = e.breaches;
       const total = e.indulgenceCount;
       let color: string;
