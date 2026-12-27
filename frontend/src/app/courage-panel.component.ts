@@ -414,6 +414,16 @@ interface CourageStat {
     .cp-flag-date { color: #7a7090; min-width: 90px; }
     .cp-flag-type { color: #aaaacc; flex: 1; }
     .cp-flag-note { color: #9090b0; font-style: italic; flex: 2; }
+
+    @media (max-width: 600px) {
+      .courage-panel { padding: 8px 0; max-width: 100%; }
+      .cp-header { flex-wrap: wrap; }
+      .cp-level-badge { margin-left: 0; }
+      .cp-domain-row, .cp-milestone-row { flex-wrap: wrap; gap: 8px; }
+      .cp-form-row { flex-wrap: wrap; }
+      .cp-input-sm, .cp-input-xp { max-width: 100%; flex: 1 1 120px; }
+      .cp-flag-row, .cp-flag-date { min-width: 0; }
+    }
     .cp-flag-xp   { color: #c8a84b; font-weight: 600; }
     .cp-flag-hint {
       margin-top: 8px;

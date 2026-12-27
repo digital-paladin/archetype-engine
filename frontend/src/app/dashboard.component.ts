@@ -50,6 +50,7 @@ import { formatXpToNextLevel } from './quest-progress';
 import { ObjectivesTrackerComponent } from './objectives-tracker.component';
 import { TrainingCheckinComponent } from './training-checkin.component';
 import { QuickSlotsComponent } from './quick-slots.component';
+import { isMobileLayout, watchMobileLayout } from './mobile-layout';
 
 type PanelId = 'character' | 'skills' | 'health' | 'xp' | 'consumables' | 'sleep' | 'acm' | 'nutrition' | 'quests' | 'system' | 'quest-lines' | 'analytics' | 'buffs' | 'vault' | 'courage' | 'rewards' | 'treasury' | 'inventory' | 'crafting' | 'todoist' | 'billing' | 'integrations';
 
@@ -138,7 +139,15 @@ const NAV_TABS: { id: PanelId; icon: string; label: string }[] = [
         <!-- Right: context strip + the tab that is currently open -->
         <div class="eso-panel-area">
 
-          <div class="eso-context-strip">
+          <button
+            type="button"
+            class="eso-context-toggle"
+            data-testid="context-strip-toggle"
+            [attr.aria-expanded]="!contextCollapsed()"
+            (click)="toggleContextStrip()">
+            {{ contextCollapsed() ? '▸ Status & Objectives' : '▾ Status & Objectives' }}
+          </button>
+          <div class="eso-context-strip" [class.eso-context-collapsed]="contextCollapsed()">
           <app-objectives-tracker
             [food]="foodData()"
             [vitals]="vitalsData()">
@@ -520,6 +529,9 @@ const NAV_TABS: { id: PanelId; icon: string; label: string }[] = [
 export class DashboardComponent implements OnInit, OnDestroy {
   readonly navTabs = NAV_TABS;
   activePanel = signal<PanelId>('character');
+  /** On narrow screens the status/objectives strip starts collapsed so tab content sits near the top. */
+  contextCollapsed = signal(isMobileLayout());
+  private stopMobileWatch?: () => void;
   /** Set when a 3D-model body-status marker is clicked — the Health list highlights that status. Region taps log a new condition on the model itself. */
   preSelectedBodyStatusId = signal<string | null>(null);
 
@@ -756,10 +768,16 @@ export class DashboardComponent implements OnInit, OnDestroy {
       this.setPanel(panelId);
     };
     window.addEventListener('navigate-to-panel', this.boundNavigateToPanel);
+    this.stopMobileWatch = watchMobileLayout((mobile) => this.contextCollapsed.set(mobile));
   }
 
   ngOnDestroy(): void {
     window.removeEventListener('navigate-to-panel', this.boundNavigateToPanel);
+    this.stopMobileWatch?.();
+  }
+
+  toggleContextStrip(): void {
+    this.contextCollapsed.update((collapsed) => !collapsed);
   }
 
   /** 3D-model body-status marker clicked — jump to Health and pre-select that status there. */

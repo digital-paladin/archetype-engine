@@ -177,6 +177,8 @@ interface GrandConvergence {
       padding: 16px;
       color: #e0d5c0;
       font-family: 'Segoe UI', sans-serif;
+      max-width: 100%;
+      box-sizing: border-box;
     }
 
     /* ── Header ── */
@@ -187,6 +189,7 @@ interface GrandConvergence {
       margin-bottom: 20px;
       border-bottom: 1px solid #2a2a4a;
       padding-bottom: 12px;
+      flex-wrap: wrap;
     }
     .ql-ornament { font-size: 24px; }
     .ql-title {
@@ -390,6 +393,15 @@ interface GrandConvergence {
       color: #7b9cd4;
       font-style: italic;
       margin: 0 0 12px;
+    }
+
+    @media (max-width: 600px) {
+      .ql-panel { padding: 8px 0; }
+      .ql-grid { grid-template-columns: minmax(0, 1fr); }
+      .ql-convergence-badge { margin-left: 0; white-space: normal; }
+      .ql-table { display: block; overflow-x: auto; }
+      .ch-label { white-space: normal; min-width: 0; }
+      .ql-chapter-counts { flex-wrap: wrap; }
     }
   `]
 })

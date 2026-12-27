@@ -376,6 +376,8 @@ const STAT_META = [
       flex-direction: column;
       gap: 14px;
       padding: 4px 0;
+      max-width: 100%;
+      min-width: 0;
     }
     /* ── Loading / Empty ── */
     .acm-loading, .acm-empty {
@@ -524,6 +526,22 @@ const STAT_META = [
     }
     @media (max-width: 720px) {
       .abstinence-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 600px) {
+      .stat-grid { grid-template-columns: 1fr; }
+      .disciplines-grid { grid-template-columns: 1fr 1fr; }
+      .meta-row { flex-direction: column; }
+      .hr-zone {
+        grid-template-columns: 20px minmax(0, 1fr) auto;
+        grid-template-areas:
+          "icon name mins"
+          "icon range bar";
+      }
+      .zone-icon { grid-area: icon; }
+      .zone-name { grid-area: name; }
+      .zone-range { grid-area: range; }
+      .zone-mins { grid-area: mins; }
+      .zone-bar-track { grid-area: bar; }
     }
     .abstinence-card {
       background: rgba(0,0,0,0.25);

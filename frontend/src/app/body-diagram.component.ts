@@ -215,7 +215,7 @@ import { Subscription } from 'rxjs';
     .bs-cond-card-hdr { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
     .bs-cond-type-icon { font-size: 18px; flex-shrink: 0; }
     .bs-cond-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-    .bs-cond-name { font-size: 12px; font-weight: 700; color: var(--eso-text, #e2cfa8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .bs-cond-name { font-size: 12px; font-weight: 700; color: var(--eso-text, #e2cfa8); white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.35; }
     .bs-cond-loc  { font-size: 9px; color: var(--eso-text-dim, #a08858); letter-spacing: 0.5px; }
 
     .bs-sev-badge { font-size: 9px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; padding: 2px 6px; border: 1px solid currentColor; flex-shrink: 0; }
@@ -256,11 +256,13 @@ import { Subscription } from 'rxjs';
     .bs-act-remove:hover { border-color: #e05c44; color: #e05c44; }
 
     @media (max-width: 600px) {
-      .bs-summary  { flex-wrap: nowrap; gap: 5px; }
+      .bs-summary  { flex-wrap: wrap; gap: 5px; }
       .bs-badge    { min-width: 60px; padding: 6px 7px; }
       .bs-badge-count { font-size: 16px; }
       .bs-badge-icon  { font-size: 14px; }
       .bs-cond-list   { max-height: unset; }
+      .bs-cond-card-hdr { align-items: flex-start; flex-wrap: wrap; }
+      .bs-header { flex-wrap: wrap; gap: 8px; }
     }
   `]
 })

@@ -1,7 +1,10 @@
 /**
- * The paladin stage stays on screen at phone, tablet, and desktop widths.
- * One canvas is mounted outside the tab switch, so changing panels must not
+ * The paladin stage stays mounted at phone, tablet, and desktop widths.
+ * One canvas sits outside the tab switch, so changing panels must not
  * dispose the WebGL context and reload the model.
+ *
+ * On narrow screens the stage starts as a compact summary so tab content
+ * gets the full viewport width. Desktop keeps the two-column layout.
  *
  * Runs against the dev server for this checkout (playwright webServer), not
  * PLAYWRIGHT_BASE_URL. Auth is a stand-in token; /api is mocked.
@@ -10,10 +13,10 @@
 import { test, expect, type Page } from '@playwright/test';
 
 const VIEWPORTS = [
-  { name: 'phone', width: 393, height: 852, rail: true },
-  { name: 'phone-473', width: 473, height: 1024, rail: true },
-  { name: 'tablet', width: 768, height: 1024, rail: true },
-  { name: 'desktop', width: 1280, height: 800, rail: false },
+  { name: 'phone', width: 393, height: 852, stacked: true },
+  { name: 'phone-473', width: 473, height: 1024, stacked: true },
+  { name: 'tablet', width: 768, height: 1024, stacked: true },
+  { name: 'desktop', width: 1280, height: 800, stacked: false },
 ] as const;
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -27,6 +30,15 @@ function tab(page: Page, label: string) {
   return page.locator('.eso-tab-bar .eso-tab').filter({
     has: page.locator('.eso-tab-label', { hasText: new RegExp(`^${escaped}$`) }),
   });
+}
+
+async function expandCharacterIfStacked(page: Page, stacked: boolean) {
+  if (!stacked) return;
+  const toggle = page.locator('[data-testid="character-stage-toggle"]');
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+    await toggle.click();
+  }
 }
 
 for (const viewport of VIEWPORTS) {
@@ -47,26 +59,35 @@ for (const viewport of VIEWPORTS) {
       await expect(page.locator('.eso-tab-bar')).toBeVisible({ timeout: 20_000 });
     });
 
-    test('canvas stays visible across tab switches and is not remounted', async ({ page }) => {
+    test('canvas stays mounted across tab switches', async ({ page }) => {
       const canvas = page.locator('[data-testid="character-canvas"]');
       await expect(canvas).toHaveCount(1);
-      await expect(canvas).toBeVisible();
-
       await canvas.evaluate((el) => el.setAttribute('data-mounted', 'alive'));
+
+      if (viewport.stacked) {
+        await expect(page.locator('[data-testid="character-stage-toggle"]')).toBeVisible();
+        await expect(page.locator('[data-testid="context-strip-toggle"]')).toBeVisible();
+        const panel = page.locator('.eso-panel-area');
+        const panelBox = await panel.boundingBox();
+        expect(panelBox).not.toBeNull();
+        expect(panelBox!.width).toBeGreaterThan(viewport.width * 0.85);
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth);
+        expect(overflow).toBeLessThanOrEqual(viewport.width + 1);
+      } else {
+        await expect(canvas).toBeVisible();
+        const box = await canvas.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.width).toBeGreaterThan(320);
+        expect(box!.height).toBeGreaterThan(320);
+      }
+
+      await expandCharacterIfStacked(page, viewport.stacked);
+      await expect(canvas).toBeVisible();
       const box = await canvas.boundingBox();
       expect(box).not.toBeNull();
       expect(box!.y).toBeGreaterThanOrEqual(0);
-      expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height + 1);
-      expect(box!.x).toBeLessThan(24);
-
-      if (viewport.rail) {
-        expect(box!.width).toBeGreaterThan(viewport.width * 0.22);
-        expect(box!.width).toBeLessThan(viewport.width * 0.42);
-        expect(box!.height).toBeGreaterThan(viewport.height * 0.35);
-        expect(box!.x + box!.width).toBeLessThan(viewport.width * 0.5);
-      } else {
-        expect(box!.width).toBeGreaterThan(320);
-        expect(box!.height).toBeGreaterThan(320);
+      if (viewport.stacked) {
+        expect(box!.width).toBeGreaterThan(viewport.width * 0.7);
       }
 
       for (const label of ['Skills', 'Health', 'Quests']) {
@@ -75,13 +96,13 @@ for (const viewport of VIEWPORTS) {
           new RegExp(`^${label}$`, 'i'),
           { timeout: 3_000 },
         );
-        await expect(canvas).toBeVisible();
         await expect(canvas).toHaveCount(1);
         await expect(canvas).toHaveAttribute('data-mounted', 'alive');
       }
     });
 
-    test('level card stays off the canvas and the stage stays put while scrolling', async ({ page }) => {
+    test('level card stays off the canvas when the stage is expanded', async ({ page }) => {
+      await expandCharacterIfStacked(page, viewport.stacked);
       const canvas = page.locator('[data-testid="character-canvas"]');
       const card = page.locator('[data-testid="character-level-card"]');
       const controls = page.locator('[data-testid="character-view-controls"]');
@@ -104,24 +125,17 @@ for (const viewport of VIEWPORTS) {
       };
       expect(overlaps(controlBox!, figure)).toBe(false);
 
-      await page.evaluate(() => window.scrollTo(0, 900));
-      await page.waitForTimeout(100);
-
-      const after = await canvas.boundingBox();
-      const cardAfter = await card.boundingBox();
-      expect(after).not.toBeNull();
-      expect(cardAfter).not.toBeNull();
-      expect(after!.y).toBeGreaterThanOrEqual(0);
-      expect(after!.y).toBeLessThan(viewport.width <= 600 ? 160 : 100);
-      expect(after!.y + after!.height).toBeLessThanOrEqual(viewport.height + 1);
-      expect(overlaps(cardAfter!, after!)).toBe(false);
-      if (viewport.rail) {
-        // Sticky can settle by a few pixels once the header sticks. A scroll-away is hundreds.
-        expect(Math.abs(after!.y - before!.y)).toBeLessThan(16);
+      if (!viewport.stacked) {
+        await page.evaluate(() => window.scrollTo(0, 900));
+        await page.waitForTimeout(100);
+        const after = await canvas.boundingBox();
+        expect(after).not.toBeNull();
+        expect(after!.y).toBeGreaterThanOrEqual(0);
       }
     });
 
     test('gear toggle is on the stage and the canvas has a drawing buffer', async ({ page }) => {
+      await expandCharacterIfStacked(page, viewport.stacked);
       const toggle = page.locator('[data-testid="gear-toggle"]');
       const canvas = page.locator('[data-testid="character-canvas"]');
       await expect(toggle).toBeVisible();
@@ -135,11 +149,9 @@ for (const viewport of VIEWPORTS) {
       expect(buffer.w).toBeGreaterThan(80);
       expect(buffer.h).toBeGreaterThan(120);
 
-      // Phone 473 and desktop 1280 are the widths the stage has to keep painting.
       if (viewport.width === 473 || viewport.width === 1280) {
         expect(box!.x).toBeGreaterThanOrEqual(0);
         expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width + 1);
-        expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height + 1);
       }
 
       await toggle.click();

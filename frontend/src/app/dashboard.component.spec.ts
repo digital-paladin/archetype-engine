@@ -220,6 +220,22 @@ describe('DashboardComponent Quick Log', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('#quick-log-panel app-quick-log')).toBeTruthy();
   });
+
+  it('collapses the status and objectives strip from the mobile toggle', () => {
+    const toggle: HTMLButtonElement | null = fixture.nativeElement.querySelector('[data-testid="context-strip-toggle"]');
+    expect(toggle).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.eso-context-strip')).toBeTruthy();
+
+    fixture.componentInstance.contextCollapsed.set(true);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.eso-context-strip.eso-context-collapsed')).toBeTruthy();
+    expect(toggle!.getAttribute('aria-expanded')).toBe('false');
+
+    toggle!.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.contextCollapsed()).toBe(false);
+    expect(fixture.nativeElement.querySelector('.eso-context-strip.eso-context-collapsed')).toBeNull();
+  });
 });
 
 describe('DashboardComponent stored vitals', () => {
