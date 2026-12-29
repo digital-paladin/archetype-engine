@@ -89,56 +89,83 @@ interface SetEntry {
       </span>
     </div>
 
-    <!-- ── Skill Slots ─────────────────────────────────────────────────── -->
-    <div class="skill-slots">
-      <button
-        *ngFor="let skillId of activeBar().skills; let i = index"
-        class="skill-slot"
-        [class.skill-locked]="!isUnlocked(skillId)"
-        [class.skill-active]="activeSkillId === skillId"
-        [class.skill-depleted]="isWpDepleted(skillId)"
-        [class.skill-exercise]="getSkill(skillId)?.isExercise"
-        [title]="slotTooltip(skillId)"
-        (click)="onSlotClick(skillId)">
+    <!-- ── Skill Slots + WoW-style bar pager ──────────────────────────── -->
+    <div class="skill-bar-row">
+      <div class="skill-slots">
+        <button
+          *ngFor="let skillId of activeBar().skills; let i = index"
+          class="skill-slot"
+          [class.skill-locked]="!isUnlocked(skillId)"
+          [class.skill-active]="activeSkillId === skillId"
+          [class.skill-depleted]="isWpDepleted(skillId)"
+          [class.skill-exercise]="getSkill(skillId)?.isExercise"
+          [title]="slotTooltip(skillId)"
+          (click)="onSlotClick(skillId)">
 
-        <!-- Key badge -->
-        <span class="slot-key">{{ i < 9 ? (i + 1) : '' }}</span>
+          <!-- Key badge -->
+          <span class="slot-key">{{ i < 9 ? (i + 1) : '' }}</span>
 
-        <!-- Lock overlay -->
-        <div class="slot-lock-overlay" *ngIf="!isUnlocked(skillId)">🔒</div>
+          <!-- Lock overlay -->
+          <div class="slot-lock-overlay" *ngIf="!isUnlocked(skillId)">🔒</div>
 
-        <!-- Tier pip -->
-        <div class="slot-tier-pip" [ngClass]="'tier-' + (getSkill(skillId)?.tier ?? 'basic')"></div>
+          <!-- Tier pip -->
+          <div class="slot-tier-pip" [ngClass]="'tier-' + (getSkill(skillId)?.tier ?? 'basic')"></div>
 
-        <!-- Icon -->
-        <img *ngIf="getIconSrc(skillId)"
-             class="slot-icon-img"
-             [src]="getIconSrc(skillId)!"
-             [alt]="getSkill(skillId)?.name ?? skillId"
-             loading="lazy">
-        <span class="slot-icon"
-              *ngIf="!getIconSrc(skillId)">{{ getSkill(skillId)?.icon ?? '?' }}</span>
+          <!-- Icon -->
+          <img *ngIf="getIconSrc(skillId)"
+               class="slot-icon-img"
+               [src]="getIconSrc(skillId)!"
+               [alt]="getSkill(skillId)?.name ?? skillId"
+               loading="lazy">
+          <span class="slot-icon"
+                *ngIf="!getIconSrc(skillId)">{{ getSkill(skillId)?.icon ?? '?' }}</span>
 
-        <!-- Label -->
-        <span class="slot-label">{{ getSkill(skillId)?.name ?? skillId }}</span>
+          <!-- Label -->
+          <span class="slot-label">{{ getSkill(skillId)?.name ?? skillId }}</span>
 
-        <!-- Session count badge -->
-        <span class="slot-count-badge" *ngIf="sessionCount(skillId) > 0">×{{ sessionCount(skillId) }}</span>
+          <!-- Session count badge -->
+          <span class="slot-count-badge" *ngIf="sessionCount(skillId) > 0">×{{ sessionCount(skillId) }}</span>
 
-        <!-- WP badge -->
-        <span class="slot-wp-cost"  *ngIf="(getSkill(skillId)?.willpowerCost  ?? 0) > 0">
-          -{{ getSkill(skillId)!.willpowerCost }}
-        </span>
-        <span class="slot-wp-regen" *ngIf="(getSkill(skillId)?.willpowerRegen ?? 0) > 0">
-          +{{ getSkill(skillId)!.willpowerRegen }}
-        </span>
+          <!-- WP badge -->
+          <span class="slot-wp-cost"  *ngIf="(getSkill(skillId)?.willpowerCost  ?? 0) > 0">
+            -{{ getSkill(skillId)!.willpowerCost }}
+          </span>
+          <span class="slot-wp-regen" *ngIf="(getSkill(skillId)?.willpowerRegen ?? 0) > 0">
+            +{{ getSkill(skillId)!.willpowerRegen }}
+          </span>
 
-        <!-- Exercise dumbbell indicator -->
-        <span class="slot-exercise-badge" *ngIf="getSkill(skillId)?.isExercise">⊕</span>
+          <!-- Exercise dumbbell indicator -->
+          <span class="slot-exercise-badge" *ngIf="getSkill(skillId)?.isExercise">⊕</span>
 
-        <!-- Active glow bar -->
-        <div class="slot-active-bar" *ngIf="activeSkillId === skillId"></div>
-      </button>
+          <!-- Active glow bar -->
+          <div class="slot-active-bar" *ngIf="activeSkillId === skillId"></div>
+        </button>
+      </div>
+
+      <div class="bar-pager" role="group" aria-label="Action bar paging">
+        <button
+          type="button"
+          class="bar-pager-btn"
+          (click)="nextBar()"
+          aria-label="Next action bar"
+          title="Next action bar (backtick)">
+          <span aria-hidden="true">▲</span>
+        </button>
+        <div
+          class="bar-pager-counter"
+          aria-live="polite"
+          [attr.aria-label]="'Action bar ' + activeBarIndex() + ' of ' + allBars.length">
+          {{ activeBarIndex() }}/{{ allBars.length }}
+        </div>
+        <button
+          type="button"
+          class="bar-pager-btn"
+          (click)="prevBar()"
+          aria-label="Previous action bar"
+          title="Previous action bar (Shift+backtick)">
+          <span aria-hidden="true">▼</span>
+        </button>
+      </div>
     </div>
 
     <!-- ── Bar Selector Tabs ───────────────────────────────────────────── -->
@@ -159,6 +186,7 @@ interface SetEntry {
     :host {
       display: block;
       width: 100%;
+      min-width: 0;
     }
 
     /* ── Combo Flash ─────────────────────────────────────────────────── */
@@ -291,13 +319,84 @@ interface SetEntry {
       letter-spacing: 0.3px;
     }
 
-    /* ── Skill Slots ─────────────────────────────────────────────────── */
+    /* ── Skill Slots + bar pager ─────────────────────────────────────── */
+    .skill-bar-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      padding-right: 8px;
+    }
+
     .skill-slots {
       display: flex;
       flex-wrap: wrap;
       gap: 4px;
       padding: 4px 10px 6px;
       justify-content: flex-start;
+      flex: 0 1 auto;
+      min-width: 0;
+    }
+
+    .bar-pager {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      flex: 0 0 auto;
+      padding: 2px 0 4px;
+    }
+
+    .bar-pager-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 40px;
+      height: 40px;
+      min-width: 40px;
+      min-height: 40px;
+      padding: 0;
+      background: linear-gradient(180deg, rgba(18,15,7,0.90) 0%, rgba(10,8,3,0.96) 100%);
+      border: 1px solid rgba(201,168,76,0.28);
+      color: rgba(242,201,106,0.90);
+      font-size: 12px;
+      line-height: 1;
+      cursor: pointer;
+      box-shadow: 0 0 0 1px rgba(0,0,0,0.6), inset 0 1px 0 rgba(201,168,76,0.08);
+      transition: border-color 0.12s, box-shadow 0.12s, color 0.12s;
+
+      &:hover {
+        border-color: rgba(201,168,76,0.55);
+        color: rgba(242,201,106,1);
+        box-shadow: 0 0 10px rgba(201,168,76,0.25), 0 0 0 1px rgba(0,0,0,0.6);
+      }
+
+      &:focus-visible {
+        outline: 1px solid rgba(242,201,106,0.85);
+        outline-offset: 2px;
+      }
+    }
+
+    .bar-pager-counter {
+      font-family: 'Cinzel', serif;
+      font-size: 10px;
+      letter-spacing: 0.4px;
+      color: rgba(201,168,76,0.80);
+      min-width: 40px;
+      text-align: center;
+      line-height: 1.2;
+      user-select: none;
+    }
+
+    @media (max-width: 520px) {
+      .skill-bar-row {
+        gap: 4px;
+        padding-right: 4px;
+      }
+      .skill-slots {
+        padding: 4px 4px 6px 8px;
+      }
     }
 
     .skill-slot {
@@ -518,6 +617,11 @@ export class SkillBarSwitcherComponent implements OnInit, OnDestroy {
   protected readonly activeBar = computed<SkillBar>(
     () => SKILL_BARS.find(b => b.id === this._activeBarId()) ?? SKILL_BARS[0]
   );
+  /** 1-based index of the active bar, used by the WoW-style page counter. */
+  protected readonly activeBarIndex = computed(() => {
+    const idx = SKILL_BARS.findIndex(b => b.id === this._activeBarId());
+    return (idx < 0 ? 0 : idx) + 1;
+  });
 
   // Exercise log panel
   protected readonly activeExercise = signal<Skill | null>(null);
@@ -587,14 +691,10 @@ export class SkillBarSwitcherComponent implements OnInit, OnDestroy {
 
     const key = event.key;
 
-    // Backtick — cycle bars
+    // Backtick — cycle bars (same path as the up/down pager)
     if (key === '`') {
-      const bars = SKILL_BARS;
-      const currentIdx = bars.findIndex(b => b.id === this._activeBarId());
-      const nextIdx = event.shiftKey
-        ? (currentIdx - 1 + bars.length) % bars.length
-        : (currentIdx + 1) % bars.length;
-      this.selectBar(bars[nextIdx]);
+      if (event.shiftKey) this.prevBar();
+      else this.nextBar();
       event.preventDefault();
       return;
     }
@@ -616,6 +716,24 @@ export class SkillBarSwitcherComponent implements OnInit, OnDestroy {
   protected selectBar(bar: SkillBar): void {
     this._activeBarId.set(bar.id);
     this.closeExercisePanel();
+  }
+
+  /** Advance to the next skill bar, wrapping from last to first. Matches backtick and the up arrow. */
+  protected nextBar(): void {
+    this.cycleBar(1);
+  }
+
+  /** Step to the previous skill bar, wrapping from first to last. Matches Shift+backtick and the down arrow. */
+  protected prevBar(): void {
+    this.cycleBar(-1);
+  }
+
+  private cycleBar(delta: number): void {
+    const bars = SKILL_BARS;
+    const currentIdx = bars.findIndex(b => b.id === this._activeBarId());
+    const safeIdx = currentIdx < 0 ? 0 : currentIdx;
+    const nextIdx = (safeIdx + delta + bars.length) % bars.length;
+    this.selectBar(bars[nextIdx]);
   }
 
   protected onSlotClick(skillId: string): void {
